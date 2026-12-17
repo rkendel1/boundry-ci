@@ -12,7 +12,7 @@ say "account bci-worker" "$(getent passwd bci-worker >/dev/null && echo exists |
 say "subuid ranges defined" "$(wc -l < /etc/subuid 2>/dev/null || echo 0)"
 say "user namespaces max" "$(cat /proc/sys/user/max_user_namespaces 2>/dev/null)"
 say "unprivileged userns (debian)" "$(cat /proc/sys/kernel/unprivileged_userns_clone 2>/dev/null || echo n/a)"
-for p in 21030 21031; do say "loopback port $p" "$(ss -Hltn "sport = :$p" | grep -q . && echo IN-USE || echo free)"; done
+for p in 21032 21031; do say "loopback port $p" "$(ss -Hltn "sport = :$p" | grep -q . && echo IN-USE || echo free)"; done
 say "subnet 172.31.8.0/24" "$(ip -4 route show | grep -q '172.31.8.' && echo IN-USE || echo free)"
 say "/var/lib free" "$(df -Pk /var/lib | awk 'NR==2{printf "%d GiB", $4/1048576}')"
 say "/etc/caddy/boundry-ci.caddy" "$(test -e /etc/caddy/boundry-ci.caddy && echo exists || echo absent)"

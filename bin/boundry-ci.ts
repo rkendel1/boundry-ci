@@ -105,7 +105,7 @@ async function control() {
   }
   const cas = new ContentStore({ root: join(env("BCI_DATA_DIR"), "cas"), minFreeBytes: Number(env("BCI_CAS_MIN_FREE_BYTES", String(10 * 1024 ** 3))) });
   const server = createControlServer({ cp, cas, webhookSecret: secretFile("BCI_WEBHOOK_SECRET_FILE"), operators, log, canaryImage: process.env.BCI_CANARY_IMAGE });
-  const [host, port] = env("BCI_LISTEN", "127.0.0.1:21030").split(":");
+  const [host, port] = env("BCI_LISTEN", "127.0.0.1:21032").split(":");
   server.listen(Number(port), host, () => log("control listening", { host, port }));
   const loop = (name: string, ms: number, f: () => Promise<unknown>) => {
     let busy = false;
@@ -140,7 +140,7 @@ function layout(): Layout {
   const e = process.env;
   return {
     root: e.BCI_DEPLOY_ROOT ?? "/opt/boundry-ci", etc: e.BCI_DEPLOY_ETC ?? "/etc/boundry-ci", var: e.BCI_DEPLOY_VAR ?? "/var/lib/boundry-ci",
-    project: e.BCI_DEPLOY_PROJECT ?? "boundry-ci", portControl: Number(e.BCI_DEPLOY_PORT_CONTROL ?? 21030), portFeltdb: Number(e.BCI_DEPLOY_PORT_FELTDB ?? 21031),
+    project: e.BCI_DEPLOY_PROJECT ?? "boundry-ci", portControl: Number(e.BCI_DEPLOY_PORT_CONTROL ?? 21032), portFeltdb: Number(e.BCI_DEPLOY_PORT_FELTDB ?? 21031),
     subnet: e.BCI_DEPLOY_SUBNET ?? "172.31.8.0/24", identityScript: e.BCI_DEPLOY_IDENTITY_SCRIPT ?? "/opt/boundry/image-identity.mjs",
     workerDriver: (e.BCI_DEPLOY_WORKER_DRIVER as Layout["workerDriver"]) ?? "systemd", workerUnit: e.BCI_DEPLOY_WORKER_UNIT ?? "boundry-ci-worker",
     workerId: e.BCI_DEPLOY_WORKER_ID ?? "hetzner-1", workerUid: e.BCI_DEPLOY_WORKER_UID ? Number(e.BCI_DEPLOY_WORKER_UID) : undefined,

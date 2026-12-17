@@ -19,7 +19,7 @@ ssh root@95.217.199.123 'bash -s' < deploy/hetzner/ci-preflight.sh
 ```
 
 Record both outputs in `docs/deploy/readiness-report.md`. Size `boundry-ci.slice` from them.
-**Stop** if: CPU/memory pressure is already present, ports 21030/21031 or 172.31.8.0/24 are in use, or `/var/lib` has less than 40 GiB free.
+**Stop** if: CPU/memory pressure is already present, ports 21032/21031 or 172.31.8.0/24 are in use, or `/var/lib` has less than 40 GiB free.
 
 ## 1. Host preparation — APPROVAL
 

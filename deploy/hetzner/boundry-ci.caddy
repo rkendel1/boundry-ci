@@ -6,7 +6,7 @@ ci.example.test {
 	encode zstd gzip
 	@api path /webhooks/github /v1/* /healthz
 	handle @api {
-		reverse_proxy 127.0.0.1:21030 {
+		reverse_proxy 127.0.0.1:21032 {
 			header_down Strict-Transport-Security "max-age=31536000"
 		}
 	}

@@ -18,4 +18,5 @@ else
   [ -e "$root/current" ] || { echo "REFUSED: nothing installed at $root; use --image <ref> for the first install" >&2; exit 2; }
   node="$root/current/runtime/node"; app="$root/current/app"
 fi
-exec "$node" "$app/bin/boundry-ci.ts" deploy "$@"
+# Not exec: the EXIT trap above has to run to remove the tool container and temp dir.
+"$node" "$app/bin/boundry-ci.ts" deploy "$@"
