@@ -16,7 +16,9 @@ Group=bci-worker
 # Non-secret settings rendered per release; the token is a 0400 file owned by bci-worker.
 EnvironmentFile=/opt/boundry-ci/active/worker.env
 # XDG_RUNTIME_DIR is computed at start: in a system unit %U is the service manager's uid (0), even with User= set.
-ExecStart=/bin/sh -c 'export XDG_RUNTIME_DIR=/run/user/$$(id -u); exec /opt/boundry-ci/active/runtime/node /opt/boundry-ci/active/app/bin/boundry-ci.ts worker'
+# TMPDIR: rootless Podman runs in a mount namespace created outside this unit, so it cannot see the unit's PrivateTmp.
+# Files handed to it (the job's --env-file) must live somewhere both see; this is tmpfs, so job secrets stay off disk.
+ExecStart=/bin/sh -c 'export XDG_RUNTIME_DIR=/run/user/$$(id -u) TMPDIR=/run/user/$$(id -u); exec /opt/boundry-ci/active/runtime/node /opt/boundry-ci/active/app/bin/boundry-ci.ts worker'
 # SIGTERM = stop leasing, finish the job in progress, exit. A job longer than this is cut off and its
 # lease expires; the control plane then retries or fails it (never left running).
 KillSignal=SIGTERM
@@ -27,7 +29,8 @@ RestartSec=5
 Slice=boundry-ci.slice
 Delegate=yes
 ProtectSystem=strict
-ProtectHome=read-only
+# Not ProtectHome=read-only: that also makes /run/user read-only, overriding ReadWritePaths, and Podman needs to write there.
+ReadOnlyPaths=/home /root
 ReadWritePaths=/var/lib/boundry-ci/work /home/bci-worker/.local/share/containers /run/user
 PrivateTmp=yes
 NoNewPrivileges=no
