@@ -32,7 +32,7 @@ HOST=root@95.217.199.123
 GITHUB_APP_ID=""
 GITHUB_INSTALLATIONS=""
 GITHUB_APP_KEY_FILE=""
-GITHUB_WEBHOOK_SECRET_FILE=""
+GITHUB_WEBHOOK_SECRET=""
 PUBLIC_HOST=""
 # shellcheck disable=SC2034  # read indirectly when writing vars
 FELTDB_IMAGE=""
@@ -45,12 +45,11 @@ if [ -f "$here/deploy.env" ]; then
   . "$here/deploy.env"
 fi
 
-if [ -n "$GITHUB_APP_ID$GITHUB_INSTALLATIONS$GITHUB_APP_KEY_FILE$GITHUB_WEBHOOK_SECRET_FILE" ]; then
-  for v in GITHUB_APP_ID GITHUB_INSTALLATIONS GITHUB_APP_KEY_FILE GITHUB_WEBHOOK_SECRET_FILE; do
+if [ -n "$GITHUB_APP_ID$GITHUB_INSTALLATIONS$GITHUB_APP_KEY_FILE$GITHUB_WEBHOOK_SECRET" ]; then
+  for v in GITHUB_APP_ID GITHUB_INSTALLATIONS GITHUB_APP_KEY_FILE GITHUB_WEBHOOK_SECRET; do
     [ -n "${!v}" ] || die "$v is empty: set all four GITHUB_* values, or none of them"
   done
   [ -r "$GITHUB_APP_KEY_FILE" ] || die "cannot read GITHUB_APP_KEY_FILE ($GITHUB_APP_KEY_FILE)"
-  [ -r "$GITHUB_WEBHOOK_SECRET_FILE" ] || die "cannot read GITHUB_WEBHOOK_SECRET_FILE ($GITHUB_WEBHOOK_SECRET_FILE)"
 fi
 if [ "$ingress" = 1 ]; then
   [ -n "$PUBLIC_HOST" ] || die "--ingress needs PUBLIC_HOST"
@@ -146,7 +145,7 @@ cp "$here/deploy-remote.sh" "$up/"
 identity="$repo/../appboundry/deploy/boundry/image-identity.mjs"
 [ ! -f "$identity" ] || cp "$identity" "$up/"
 if [ -n "$GITHUB_APP_ID" ]; then
-  (umask 077; cp "$GITHUB_APP_KEY_FILE" "$up/github-app.pem"; cp "$GITHUB_WEBHOOK_SECRET_FILE" "$up/github-webhook")
+  (umask 077; cp "$GITHUB_APP_KEY_FILE" "$up/github-app.pem"; printf '%s' "$GITHUB_WEBHOOK_SECRET" > "$up/github-webhook")
 fi
 {
   for v in tag rev id ingress GITHUB_APP_ID GITHUB_INSTALLATIONS PUBLIC_HOST FELTDB_IMAGE FELTDB_CONTAINER CANARY_IMAGE; do

@@ -1,2 +1,3 @@
 node_modules/
 deploy/hetzner/deploy.env
+.boundry/boundry-ci.2026-12-17.private-key.pem
