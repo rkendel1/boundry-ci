@@ -83,7 +83,12 @@ for u in boundry-ci.slice boundry-ci-worker.service boundry-ci-backup.service bo
   dst=/etc/systemd/system/$u
   if [ ! -e "$dst" ]; then
     install -m 0644 "$u" "$dst"; echo "installed $u"
-  elif ! cmp -s "$u" "$dst"; then
+  elif cmp -s "$u" "$dst"; then
+    :
+  elif [ "$u" = boundry-ci-worker.service ]; then
+    # Not host-tunable (unlike the slice): it has to match the release, so fixes to it must reach the host.
+    install -m 0644 "$u" "$dst"; echo "updated $u"
+  else
     echo "NOTE: $dst differs from the repository; leaving the host's version in place"
   fi
 done

@@ -15,8 +15,8 @@ User=bci-worker
 Group=bci-worker
 # Non-secret settings rendered per release; the token is a 0400 file owned by bci-worker.
 EnvironmentFile=/opt/boundry-ci/active/worker.env
-Environment=XDG_RUNTIME_DIR=/run/user/%U
-ExecStart=/opt/boundry-ci/active/runtime/node /opt/boundry-ci/active/app/bin/boundry-ci.ts worker
+# XDG_RUNTIME_DIR is computed at start: in a system unit %U is the service manager's uid (0), even with User= set.
+ExecStart=/bin/sh -c 'export XDG_RUNTIME_DIR=/run/user/$$(id -u); exec /opt/boundry-ci/active/runtime/node /opt/boundry-ci/active/app/bin/boundry-ci.ts worker'
 # SIGTERM = stop leasing, finish the job in progress, exit. A job longer than this is cut off and its
 # lease expires; the control plane then retries or fails it (never left running).
 KillSignal=SIGTERM
