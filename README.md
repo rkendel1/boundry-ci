@@ -6,6 +6,7 @@ Boundry-owned CI/CD control plane. FeltDB is the authoritative state store, GitH
 
 | Document | Contents |
 |---|---|
+| [`docs/audit/2026-12-actions-baseline.md`](docs/audit/2026-12-actions-baseline.md) | **2026-12 Actions spend baseline** (measured, $142.78/30 days), changes made, FeltKit run on Boundry CI vs GitHub, blockers to $0, migration status |
 | [`docs/discovery/FINDINGS.md`](docs/discovery/FINDINGS.md) | What was inspected, measured Actions usage, infrastructure facts, contradictions, risks |
 | [`docs/migration-register.md`](docs/migration-register.md) | 239 GitHub Actions jobs (257 found; `feltgit` excluded) with capability, secrets, destinations, duration, status, and the owner decisions applied |
 | [`docs/architecture.md`](docs/architecture.md) | Authority model, FeltDB collections, job state machine, trust model |
