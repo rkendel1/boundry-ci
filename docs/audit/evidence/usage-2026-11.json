@@ -1,0 +1,829 @@
+{
+ "window": {
+  "from": "2026-11-01",
+  "to": "2026-12-01"
+ },
+ "repos": {
+  "rkendel1/appboundry": {
+   "runs": 499,
+   "jobs": 587,
+   "wallMin": 2371,
+   "billMin": {
+    "linux": 2666,
+    "windows": 0,
+    "macos": 0,
+    "selfhosted": 0
+   },
+   "cost": 16,
+   "waste": {
+    "cancelled": 0,
+    "failed": 9.33,
+    "rerunAttempts": 0.15,
+    "duplicatePushPr": 0.25
+   },
+   "byEvent": {
+    "push": 8.25,
+    "pull_request": 7.22,
+    "workflow_dispatch": 0.53
+   },
+   "workflows": {
+    ".github/workflows/ci.yml": {
+     "runs": 195,
+     "jobs": 281,
+     "billMin": 1928,
+     "cost": 11.57,
+     "wallMin": 1786,
+     "events": {
+      "push": 107,
+      "pull_request": 88
+     },
+     "cancelledMin": 0,
+     "failedMin": 1199,
+     "dupMin": 0,
+     "maxRunMin": 16.05
+    },
+    ".github/workflows/cloud-portal.yml": {
+     "runs": 162,
+     "jobs": 162,
+     "billMin": 425,
+     "cost": 2.55,
+     "wallMin": 348,
+     "events": {
+      "push": 87,
+      "pull_request": 75
+     },
+     "cancelledMin": 0,
+     "failedMin": 204,
+     "dupMin": 0,
+     "maxRunMin": 15.25
+    },
+    ".github/workflows/feltkit-deploy-acceptance.yml": {
+     "runs": 73,
+     "jobs": 73,
+     "billMin": 153,
+     "cost": 0.92,
+     "wallMin": 116,
+     "events": {
+      "pull_request": 59,
+      "push": 14
+     },
+     "cancelledMin": 0,
+     "failedMin": 98,
+     "dupMin": 24,
+     "maxRunMin": 5.88
+    },
+    ".github/workflows/host-build-compatibility.yml": {
+     "runs": 57,
+     "jobs": 57,
+     "billMin": 72,
+     "cost": 0.43,
+     "wallMin": 41,
+     "events": {
+      "pull_request": 46,
+      "push": 11
+     },
+     "cancelledMin": 0,
+     "failedMin": 30,
+     "dupMin": 17,
+     "maxRunMin": 3.97
+    },
+    ".github/workflows/boundry-images.yml": {
+     "runs": 12,
+     "jobs": 14,
+     "billMin": 88,
+     "cost": 0.53,
+     "wallMin": 79,
+     "events": {
+      "workflow_dispatch": 12
+     },
+     "cancelledMin": 0,
+     "failedMin": 24,
+     "dupMin": 0,
+     "maxRunMin": 16.3
+    }
+   },
+   "steps": {
+    "setup": 76,
+    "install": 28,
+    "other": 2231
+   },
+   "storage": {
+    "liveArtifacts": 214,
+    "liveArtifactBytes": 2866978532,
+    "retention": {
+     "unavailable": "gh: Access to this GitHub Actions path is not permitted through this proxy. (HTTP 403)"
+    },
+    "caches": {
+     "unavailable": "gh: Access to this GitHub Actions path is not permitted through this proxy. (HTTP 403)"
+    }
+   },
+   "p50RunMin": 2.13,
+   "p90RunMin": 11.32
+  },
+  "rkendel1/appport": {
+   "runs": 67,
+   "jobs": 85,
+   "wallMin": 669,
+   "billMin": {
+    "linux": 715,
+    "windows": 0,
+    "macos": 0,
+    "selfhosted": 0
+   },
+   "cost": 4.29,
+   "waste": {
+    "cancelled": 0,
+    "failed": 1.31,
+    "rerunAttempts": 0,
+    "duplicatePushPr": 0
+   },
+   "byEvent": {
+    "push": 2.48,
+    "pull_request": 1.81
+   },
+   "workflows": {
+    ".github/workflows/ci.yml": {
+     "runs": 49,
+     "jobs": 49,
+     "billMin": 636,
+     "cost": 3.82,
+     "wallMin": 610,
+     "events": {
+      "push": 29,
+      "pull_request": 20
+     },
+     "cancelledMin": 0,
+     "failedMin": 217,
+     "dupMin": 0,
+     "maxRunMin": 51.47
+    },
+    ".github/workflows/legacy-migration.yml": {
+     "runs": 18,
+     "jobs": 36,
+     "billMin": 79,
+     "cost": 0.47,
+     "wallMin": 59,
+     "events": {
+      "pull_request": 18
+     },
+     "cancelledMin": 0,
+     "failedMin": 2,
+     "dupMin": 0,
+     "maxRunMin": 3.62
+    }
+   },
+   "steps": {
+    "setup": 10,
+    "install": 2,
+    "other": 652
+   },
+   "storage": {
+    "liveArtifacts": 5,
+    "liveArtifactBytes": 187629,
+    "retention": {
+     "unavailable": "gh: Access to this GitHub Actions path is not permitted through this proxy. (HTTP 403)"
+    },
+    "caches": {
+     "unavailable": "gh: Access to this GitHub Actions path is not permitted through this proxy. (HTTP 403)"
+    }
+   },
+   "p50RunMin": 4.27,
+   "p90RunMin": 30.4
+  },
+  "rkendel1/attn": {
+   "runs": 4,
+   "jobs": 4,
+   "wallMin": 3,
+   "billMin": {
+    "linux": 4,
+    "windows": 0,
+    "macos": 0,
+    "selfhosted": 0
+   },
+   "cost": 0.02,
+   "waste": {
+    "cancelled": 0,
+    "failed": 0.02,
+    "rerunAttempts": 0,
+    "duplicatePushPr": 0
+   },
+   "byEvent": {
+    "dynamic": 0.02
+   },
+   "workflows": {
+    "dynamic/dependabot/dependabot-updates": {
+     "runs": 4,
+     "jobs": 4,
+     "billMin": 4,
+     "cost": 0.02,
+     "wallMin": 3,
+     "events": {
+      "dynamic": 4
+     },
+     "cancelledMin": 0,
+     "failedMin": 4,
+     "dupMin": 0,
+     "maxRunMin": 0.92
+    }
+   },
+   "steps": {
+    "setup": 0,
+    "install": 0,
+    "other": 3
+   },
+   "storage": {
+    "liveArtifacts": 0,
+    "liveArtifactBytes": 0,
+    "retention": {
+     "unavailable": "gh: Access to this GitHub Actions path is not permitted through this proxy. (HTTP 403)"
+    },
+    "caches": {
+     "unavailable": "gh: Access to this GitHub Actions path is not permitted through this proxy. (HTTP 403)"
+    }
+   },
+   "p50RunMin": 0.87,
+   "p90RunMin": 0.92
+  },
+  "rkendel1/authboundry": {
+   "runs": 404,
+   "jobs": 944,
+   "wallMin": 3129,
+   "billMin": {
+    "linux": 2322,
+    "windows": 0,
+    "macos": 1289,
+    "selfhosted": 0
+   },
+   "cost": 93.85,
+   "waste": {
+    "cancelled": 2.2,
+    "failed": 1.81,
+    "rerunAttempts": 1.14,
+    "duplicatePushPr": 22.64
+   },
+   "byEvent": {
+    "push": 60.61,
+    "pull_request": 23.26,
+    "workflow_dispatch": 9.98
+   },
+   "workflows": {
+    ".github/workflows/cli-smoke.yml": {
+     "runs": 160,
+     "jobs": 636,
+     "billMin": 2154,
+     "cost": 77.49,
+     "wallMin": 1827,
+     "events": {
+      "push": 116,
+      "pull_request": 44
+     },
+     "cancelledMin": 37,
+     "failedMin": 0,
+     "dupMin": 593,
+     "maxRunMin": 13.12
+    },
+    ".github/workflows/architecture-invariants.yml": {
+     "runs": 160,
+     "jobs": 159,
+     "billMin": 833,
+     "cost": 5,
+     "wallMin": 760,
+     "events": {
+      "push": 116,
+      "pull_request": 44
+     },
+     "cancelledMin": 9,
+     "failedMin": 164,
+     "dupMin": 231,
+     "maxRunMin": 8.92
+    },
+    ".github/workflows/portal.yml": {
+     "runs": 68,
+     "jobs": 66,
+     "billMin": 230,
+     "cost": 1.38,
+     "wallMin": 193,
+     "events": {
+      "push": 38,
+      "pull_request": 30
+     },
+     "cancelledMin": 0,
+     "failedMin": 75,
+     "dupMin": 0,
+     "maxRunMin": 7.25
+    },
+    ".github/workflows/release.yml": {
+     "runs": 16,
+     "jobs": 83,
+     "billMin": 394,
+     "cost": 9.98,
+     "wallMin": 350,
+     "events": {
+      "workflow_dispatch": 16
+     },
+     "cancelledMin": 3,
+     "failedMin": 63,
+     "dupMin": 0,
+     "maxRunMin": 41.02
+    }
+   },
+   "steps": {
+    "setup": 198,
+    "install": 70,
+    "other": 2806
+   },
+   "storage": {
+    "liveArtifacts": 16,
+    "liveArtifactBytes": 60193098,
+    "retention": {
+     "unavailable": "gh: Access to this GitHub Actions path is not permitted through this proxy. (HTTP 403)"
+    },
+    "caches": {
+     "unavailable": "gh: Access to this GitHub Actions path is not permitted through this proxy. (HTTP 403)"
+    }
+   },
+   "p50RunMin": 5.28,
+   "p90RunMin": 7.52
+  },
+  "rkendel1/djangoOS": {
+   "runs": 30,
+   "jobs": 30,
+   "wallMin": 9,
+   "billMin": {
+    "linux": 0,
+    "windows": 0,
+    "macos": 30,
+    "selfhosted": 0
+   },
+   "cost": 1.86,
+   "waste": {
+    "cancelled": 0,
+    "failed": 1.86,
+    "rerunAttempts": 0,
+    "duplicatePushPr": 0
+   },
+   "byEvent": {
+    "schedule": 1.86
+   },
+   "workflows": {
+    ".github/workflows/golden-applications.yml": {
+     "runs": 30,
+     "jobs": 30,
+     "billMin": 30,
+     "cost": 1.86,
+     "wallMin": 9,
+     "events": {
+      "schedule": 30
+     },
+     "cancelledMin": 0,
+     "failedMin": 30,
+     "dupMin": 0,
+     "maxRunMin": 0.57
+    }
+   },
+   "steps": {
+    "setup": 4,
+    "install": 0,
+    "other": 3
+   },
+   "storage": {
+    "liveArtifacts": 0,
+    "liveArtifactBytes": 0,
+    "retention": {
+     "unavailable": "gh: Access to this GitHub Actions path is not permitted through this proxy. (HTTP 403)"
+    },
+    "caches": {
+     "unavailable": "gh: Access to this GitHub Actions path is not permitted through this proxy. (HTTP 403)"
+    }
+   },
+   "p50RunMin": 0.35,
+   "p90RunMin": 0.5
+  },
+  "rkendel1/feltkit": {
+   "runs": 544,
+   "jobs": 1210,
+   "wallMin": 7196,
+   "billMin": {
+    "linux": 7818,
+    "windows": 0,
+    "macos": 0,
+    "selfhosted": 0
+   },
+   "cost": 46.91,
+   "waste": {
+    "cancelled": 7.63,
+    "failed": 16.58,
+    "rerunAttempts": 0,
+    "duplicatePushPr": 0
+   },
+   "byEvent": {
+    "push": 23.37,
+    "pull_request": 23.54
+   },
+   "workflows": {
+    ".github/workflows/publish.yml": {
+     "runs": 209,
+     "jobs": 0,
+     "billMin": 0,
+     "cost": 0,
+     "wallMin": 0,
+     "events": {
+      "push": 209
+     },
+     "cancelledMin": 0,
+     "failedMin": 0,
+     "dupMin": 0,
+     "maxRunMin": 0
+    },
+    ".github/workflows/ci.yml": {
+     "runs": 335,
+     "jobs": 1210,
+     "billMin": 7818,
+     "cost": 46.91,
+     "wallMin": 7196,
+     "events": {
+      "push": 182,
+      "pull_request": 153
+     },
+     "cancelledMin": 1272,
+     "failedMin": 2764,
+     "dupMin": 0,
+     "maxRunMin": 45.6
+    }
+   },
+   "steps": {
+    "setup": 185,
+    "install": 0,
+    "other": 6934
+   },
+   "storage": {
+    "liveArtifacts": 109,
+    "liveArtifactBytes": 986750,
+    "retention": {
+     "unavailable": "gh: Access to this GitHub Actions path is not permitted through this proxy. (HTTP 403)"
+    },
+    "caches": {
+     "unavailable": "gh: Access to this GitHub Actions path is not permitted through this proxy. (HTTP 403)"
+    }
+   },
+   "p50RunMin": 10.13,
+   "p90RunMin": 14.78
+  },
+  "rkendel1/flow_db": {
+   "runs": 311,
+   "jobs": 1270,
+   "wallMin": 7270,
+   "billMin": {
+    "linux": 7925,
+    "windows": 0,
+    "macos": 0,
+    "selfhosted": 0
+   },
+   "cost": 47.55,
+   "waste": {
+    "cancelled": 7.21,
+    "failed": 5.03,
+    "rerunAttempts": 0.88,
+    "duplicatePushPr": 0
+   },
+   "byEvent": {
+    "schedule": 7.37,
+    "workflow_run": 0.55,
+    "push": 18.75,
+    "pull_request": 19.61,
+    "workflow_dispatch": 1.27
+   },
+   "workflows": {
+    ".github/workflows/proof-qualification.yml": {
+     "runs": 30,
+     "jobs": 60,
+     "billMin": 1199,
+     "cost": 7.19,
+     "wallMin": 1176,
+     "events": {
+      "schedule": 30
+     },
+     "cancelledMin": 722,
+     "failedMin": 33,
+     "dupMin": 0,
+     "maxRunMin": 360.68
+    },
+    ".github/workflows/rust-contract-mutations.yml": {
+     "runs": 4,
+     "jobs": 16,
+     "billMin": 54,
+     "cost": 0.32,
+     "wallMin": 45,
+     "events": {
+      "schedule": 2,
+      "push": 1,
+      "pull_request": 1
+     },
+     "cancelledMin": 0,
+     "failedMin": 0,
+     "dupMin": 0,
+     "maxRunMin": 5.7
+    },
+    ".github/workflows/fly-deploy.yml": {
+     "runs": 52,
+     "jobs": 52,
+     "billMin": 98,
+     "cost": 0.59,
+     "wallMin": 55,
+     "events": {
+      "workflow_run": 51,
+      "workflow_dispatch": 1
+     },
+     "cancelledMin": 0,
+     "failedMin": 42,
+     "dupMin": 0,
+     "maxRunMin": 6.33
+    },
+    ".github/workflows/architecture-conformance.yml": {
+     "runs": 102,
+     "jobs": 102,
+     "billMin": 378,
+     "cost": 2.27,
+     "wallMin": 331,
+     "events": {
+      "push": 49,
+      "pull_request": 53
+     },
+     "cancelledMin": 3,
+     "failedMin": 76,
+     "dupMin": 0,
+     "maxRunMin": 4.77
+    },
+    ".github/workflows/ci.yml": {
+     "runs": 102,
+     "jobs": 935,
+     "billMin": 5911,
+     "cost": 35.47,
+     "wallMin": 5440,
+     "events": {
+      "push": 49,
+      "pull_request": 53
+     },
+     "cancelledMin": 477,
+     "failedMin": 667,
+     "dupMin": 0,
+     "maxRunMin": 45.32
+    },
+    ".github/workflows/rust-crate-validate.yml": {
+     "runs": 5,
+     "jobs": 25,
+     "billMin": 78,
+     "cost": 0.47,
+     "wallMin": 64,
+     "events": {
+      "pull_request": 5
+     },
+     "cancelledMin": 0,
+     "failedMin": 3,
+     "dupMin": 0,
+     "maxRunMin": 6.97
+    },
+    ".github/workflows/rust-crate-publish.yml": {
+     "runs": 13,
+     "jobs": 73,
+     "billMin": 198,
+     "cost": 1.19,
+     "wallMin": 155,
+     "events": {
+      "workflow_dispatch": 13
+     },
+     "cancelledMin": 0,
+     "failedMin": 15,
+     "dupMin": 0,
+     "maxRunMin": 25.6
+    },
+    ".github/workflows/release.yml": {
+     "runs": 2,
+     "jobs": 6,
+     "billMin": 6,
+     "cost": 0.04,
+     "wallMin": 1,
+     "events": {
+      "workflow_dispatch": 2
+     },
+     "cancelledMin": 0,
+     "failedMin": 2,
+     "dupMin": 0,
+     "maxRunMin": 1.05
+    },
+    ".github/workflows/disaster-recovery.yml": {
+     "runs": 1,
+     "jobs": 1,
+     "billMin": 3,
+     "cost": 0.02,
+     "wallMin": 2,
+     "events": {
+      "schedule": 1
+     },
+     "cancelledMin": 0,
+     "failedMin": 0,
+     "dupMin": 0,
+     "maxRunMin": 2.58
+    }
+   },
+   "steps": {
+    "setup": 392,
+    "install": 11,
+    "other": 6784
+   },
+   "storage": {
+    "liveArtifacts": 478,
+    "liveArtifactBytes": 3758797788,
+    "retention": {
+     "unavailable": "gh: Access to this GitHub Actions path is not permitted through this proxy. (HTTP 403)"
+    },
+    "caches": {
+     "unavailable": "gh: Access to this GitHub Actions path is not permitted through this proxy. (HTTP 403)"
+    }
+   },
+   "p50RunMin": 4.47,
+   "p90RunMin": 24.98
+  },
+  "rkendel1/new-cline": {
+   "runs": 4,
+   "jobs": 4,
+   "wallMin": 4,
+   "billMin": {
+    "linux": 5,
+    "windows": 0,
+    "macos": 0,
+    "selfhosted": 0
+   },
+   "cost": 0.03,
+   "waste": {
+    "cancelled": 0,
+    "failed": 0.03,
+    "rerunAttempts": 0,
+    "duplicatePushPr": 0
+   },
+   "byEvent": {
+    "dynamic": 0.03
+   },
+   "workflows": {
+    "dynamic/dependabot/dependabot-updates": {
+     "runs": 4,
+     "jobs": 4,
+     "billMin": 5,
+     "cost": 0.03,
+     "wallMin": 4,
+     "events": {
+      "dynamic": 4
+     },
+     "cancelledMin": 0,
+     "failedMin": 5,
+     "dupMin": 0,
+     "maxRunMin": 1.83
+    }
+   },
+   "steps": {
+    "setup": 0,
+    "install": 0,
+    "other": 4
+   },
+   "storage": {
+    "liveArtifacts": 15,
+    "liveArtifactBytes": 50007058,
+    "retention": {
+     "unavailable": "gh: Access to this GitHub Actions path is not permitted through this proxy. (HTTP 403)"
+    },
+    "caches": {
+     "unavailable": "gh: Access to this GitHub Actions path is not permitted through this proxy. (HTTP 403)"
+    }
+   },
+   "p50RunMin": 0.97,
+   "p90RunMin": 1.83
+  },
+  "rkendel1/org-agent": {
+   "runs": 0,
+   "jobs": 0,
+   "wallMin": 0,
+   "billMin": {
+    "linux": 0,
+    "windows": 0,
+    "macos": 0,
+    "selfhosted": 0
+   },
+   "cost": 0,
+   "waste": {
+    "cancelled": 0,
+    "failed": 0,
+    "rerunAttempts": 0,
+    "duplicatePushPr": 0
+   },
+   "byEvent": {},
+   "workflows": {},
+   "steps": {
+    "setup": 0,
+    "install": 0,
+    "other": 0
+   },
+   "storage": {
+    "liveArtifacts": 0,
+    "liveArtifactBytes": 0,
+    "retention": {
+     "unavailable": "gh: Access to this GitHub Actions path is not permitted through this proxy. (HTTP 403)"
+    },
+    "caches": {
+     "unavailable": "gh: Access to this GitHub Actions path is not permitted through this proxy. (HTTP 403)"
+    }
+   },
+   "p50RunMin": 0,
+   "p90RunMin": 0
+  },
+  "rkendel1/stack-intel": {
+   "runs": 20,
+   "jobs": 19,
+   "wallMin": 4,
+   "billMin": {
+    "linux": 19,
+    "windows": 0,
+    "macos": 0,
+    "selfhosted": 0
+   },
+   "cost": 0.11,
+   "waste": {
+    "cancelled": 0,
+    "failed": 0,
+    "rerunAttempts": 0,
+    "duplicatePushPr": 0
+   },
+   "byEvent": {
+    "schedule": 0.11,
+    "workflow_dispatch": 0
+   },
+   "workflows": {
+    ".github/workflows/publish.yml": {
+     "runs": 20,
+     "jobs": 19,
+     "billMin": 19,
+     "cost": 0.11,
+     "wallMin": 4,
+     "events": {
+      "schedule": 19,
+      "workflow_dispatch": 1
+     },
+     "cancelledMin": 0,
+     "failedMin": 0,
+     "dupMin": 0,
+     "maxRunMin": 0.35
+    }
+   },
+   "steps": {
+    "setup": 1,
+    "install": 0,
+    "other": 3
+   },
+   "storage": {
+    "liveArtifacts": 0,
+    "liveArtifactBytes": 0,
+    "retention": {
+     "unavailable": "gh: Access to this GitHub Actions path is not permitted through this proxy. (HTTP 403)"
+    },
+    "caches": {
+     "unavailable": "gh: Access to this GitHub Actions path is not permitted through this proxy. (HTTP 403)"
+    }
+   },
+   "p50RunMin": 0.27,
+   "p90RunMin": 0.35
+  }
+ },
+ "totals": {
+  "runs": 1883,
+  "jobs": 4153,
+  "wallMin": 20656,
+  "billMin": {
+   "linux": 21474,
+   "windows": 0,
+   "macos": 1319,
+   "selfhosted": 0
+  },
+  "cost": 210.62,
+  "waste": {
+   "cancelled": 17.04,
+   "failed": 35.98,
+   "rerunAttempts": 2.18,
+   "duplicatePushPr": 22.89
+  },
+  "byEvent": {
+   "push": 113.46,
+   "pull_request": 75.44,
+   "workflow_dispatch": 11.77,
+   "dynamic": 0.05,
+   "schedule": 9.35,
+   "workflow_run": 0.55
+  },
+  "workflows": {},
+  "steps": {
+   "setup": 865,
+   "install": 111,
+   "other": 19420
+  },
+  "p50RunMin": 5.03,
+  "p90RunMin": 14.78
+ }
+}

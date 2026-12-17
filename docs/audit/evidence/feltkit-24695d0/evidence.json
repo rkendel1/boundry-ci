@@ -1,0 +1,38 @@
+{
+  "executedOn": {
+    "host": "vm",
+    "cpus": 4,
+    "memGb": 17,
+    "workers": 1,
+    "capabilities": "linux-build,linux-browser"
+  },
+  "run": {
+    "id": "run_c52c3c85b6ce6fdff58fcff6",
+    "state": "failed",
+    "repository": "rkendel1/feltkit",
+    "sha": "24695d09b143ed0aeb1a4e53767adb3ae3b72061",
+    "sourceDigest": "68cdce7cfcb96a12c389e1992836ad26b3bffab6a36cc8ca536a85d33d8f482e",
+    "planDigest": "bc312c00b357528a5ee8e2a4aa7c07a2fcd38165b1004e86bff472ae6fc6ff27",
+    "wallSeconds": 1274
+  },
+  "jobs": [
+    {
+      "key": "e2e",
+      "state": "failed",
+      "attempts": 1,
+      "attemptId": "run_c52c3c85b6ce6fdff58fcff6-6d8749c4fe00b757-a1",
+      "startedAt": 1797467546847,
+      "finishedAt": 1797468044043,
+      "reason": "exit code 1"
+    },
+    {
+      "key": "test",
+      "state": "failed",
+      "attempts": 1,
+      "attemptId": "run_c52c3c85b6ce6fdff58fcff6-9f86d081884c7d65-a1",
+      "startedAt": 1797468044062,
+      "finishedAt": 1797468815645,
+      "reason": "exit code 1"
+    }
+  ]
+}
