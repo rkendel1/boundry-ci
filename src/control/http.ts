@@ -171,7 +171,8 @@ export function createControlServer(o: HttpOptions): Server {
       if (req.method === "POST" && p === "/v1/worker/lease") {
         const w = await worker(req);
         const fresh = (await cp.store.get<WorkerRec>(C.workers, w.id))!;
-        const grant = await cp.lease(fresh);
+        const b = await json(req).catch(() => ({}));
+        const grant = await cp.lease(fresh, b?.lane === "internal" ? "internal" : "any");
         return grant ? send(res, 200, grant) : send(res, 204, {});
       }
       let mm = m(/^\/v1\/attempts\/([^/]+)\/(start|heartbeat|logs|complete)$/);

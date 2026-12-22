@@ -378,11 +378,17 @@ export class ControlPlane {
     return effective;
   }
 
-  /** Atomically claim the oldest eligible queued job. Returns null if nothing is eligible. */
-  async lease(w: WorkerRec): Promise<LeaseGrant | null> {
+  /**
+   * Atomically claim the oldest eligible queued job. Returns null if nothing is eligible.
+   * Deployment canaries go first, and lane "internal" serves only them: a deploy must not wait behind the build queue
+   * (measured: 214 s behind real builds, which failed the default 180 s check on a healthy release).
+   */
+  async lease(w: WorkerRec, lane: "any" | "internal" = "any"): Promise<LeaseGrant | null> {
     const caps = new Set(w.capabilities);
-    const queued = await this.store.query<JobRec>(C.jobs, [{ field: "state", eq: "queued" }], { limit: 200, orderBy: [{ field: "queuedAt", direction: "asc" }] });
-    for (const j of queued) {
+    const canaries = await this.store.query<JobRec>(C.jobs, [{ field: "state", eq: "queued" }, { field: "repository", eq: `${INTERNAL_OWNER}/canary` }], { limit: 20, orderBy: [{ field: "queuedAt", direction: "asc" }] });
+    const seen = new Set(canaries.map((j) => j.id));
+    const rest = lane === "internal" ? [] : (await this.store.query<JobRec>(C.jobs, [{ field: "state", eq: "queued" }], { limit: 200, orderBy: [{ field: "queuedAt", direction: "asc" }] })).filter((j) => !seen.has(j.id));
+    for (const j of [...canaries, ...rest]) {
       if (!j.spec.requires.every((c) => caps.has(c))) continue;
       if ((j.spec.permissions.release || j.spec.permissions.deploy) && !j.trusted) continue; // defense in depth
       const n = j.attempts + 1;
