@@ -70,14 +70,22 @@ uid=$(id -u bci-worker)
 for _ in $(seq 30); do [ -d "/run/user/$uid" ] && break; sleep 1; done
 [ -d "/run/user/$uid" ] || die "/run/user/$uid did not appear after enabling linger"
 export BCI_DEPLOY_WORKER_UID=$uid
-as_worker() { (cd /home/bci-worker && runuser -u bci-worker -- env HOME=/home/bci-worker "XDG_RUNTIME_DIR=/run/user/$uid" "$@"); }
+# Run as the worker does: in a transient unit with the worker unit's sandbox and a delegated cgroup. `runuser` from this
+# root SSH session would leak root's session (DBUS_SESSION_BUS_ADDRESS=/run/user/0/bus, cgroup user-0.slice), so rootless
+# Podman could not apply resource limits and the test would fail where a real job works. Keep in step with boundry-ci-worker.service.
+as_worker() {
+  systemd-run --quiet --wait --pipe --collect -p User=bci-worker -p Group=bci-worker -p WorkingDirectory=/home/bci-worker \
+    -p Slice=boundry-ci.slice -p Delegate=yes -p ProtectSystem=strict -p 'ReadOnlyPaths=/home /root' \
+    -p 'ReadWritePaths=-/var/lib/boundry-ci/work -/home/bci-worker/.local/share/containers /run/user' -p PrivateTmp=yes \
+    -E HOME=/home/bci-worker -E "XDG_RUNTIME_DIR=/run/user/$uid" -E "TMPDIR=/run/user/$uid" -- "$@" </dev/null
+}
 
 step "Canary image and rootless Podman smoke test"
 docker image inspect "$CANARY_IMAGE" >/dev/null 2>&1 || docker pull -q "$CANARY_IMAGE"
 as_worker podman image exists "$CANARY_IMAGE" || as_worker podman pull -q "$CANARY_IMAGE"
 as_worker podman run --rm --network none --user 65534:65534 --read-only --cap-drop ALL --entrypoint id "$CANARY_IMAGE" \
   || die "rootless Podman cannot run a container as bci-worker; fix that before deploying"
-as_worker mkdir -p /home/bci-worker/.local/share/containers
+runuser -u bci-worker -- mkdir -p /home/bci-worker/.local/share/containers
 [ "$phase" != prepare ] || exit 0
 
 step "Browser toolchain smoke test ($TOOLCHAIN_IMAGE)"

@@ -160,7 +160,7 @@ fi
 } > "$up/vars"
 remote_dir=$(r 'mktemp -d /root/bci-deploy.XXXXXXXX')
 [[ "$remote_dir" == /root/bci-deploy.* ]] || { remote_dir=""; die "could not create a temp directory on the server"; }
-COPYFILE_DISABLE=1 tar -c -C "$up" . | r "tar -x --no-same-owner -C '$remote_dir'"
+COPYFILE_DISABLE=1 tar -c -C "$up" . | r "tar -x --no-same-owner --warning=no-unknown-keyword -C '$remote_dir'"
 
 r "bash '$remote_dir/deploy-remote.sh' '$remote_dir' prepare"
 
