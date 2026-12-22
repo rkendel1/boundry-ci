@@ -95,14 +95,16 @@ EOF
   exit 0
 fi
 
-[ "$platform" = linux/amd64 ] || die "the browser toolchain image is x86-64 only (deploy/toolchains/node-browser.Dockerfile)"
+[ "$platform" = linux/amd64 ] || die "the toolchain images are x86-64 only (deploy/toolchains/)"
 docker info >/dev/null 2>&1 || die "Docker is not running on this machine"
 rev=$(git rev-parse HEAD)
 tag="boundry-ci:$rev"
-# The toolchain image browser pipelines name (.boundry/ci.yaml `image:`). Its label records the Dockerfile it was built from.
-toolchain_file=deploy/toolchains/node-browser.Dockerfile
-TOOLCHAIN_IMAGE="boundry-toolchain/node-browser:$(git show "$rev:$toolchain_file" | sed -n 's/^ARG PLAYWRIGHT_VERSION=//p')"
-toolchain_hash=$(git rev-parse "$rev:$toolchain_file")
+# The toolchain images pipelines name (.boundry/ci.yaml `image:`), as "<image>=<Dockerfile>". Each image carries a label
+# recording the Dockerfile it was built from, so an unchanged one is not shipped again.
+toolchains="boundry-toolchain/node-browser:1.63.0=deploy/toolchains/node-browser.Dockerfile
+boundry-toolchain/polyglot:1=deploy/toolchains/polyglot.Dockerfile"
+# shellcheck disable=SC2034  # read indirectly when writing vars
+TOOLCHAIN_IMAGES=$(printf '%s\n' "$toolchains" | sed 's/=.*//' | tr '\n' ' ')
 id="$(date -u +%Y%m%dT%H%M%SZ)-${rev:0:12}"
 [ -z "$(git status --porcelain)" ] || echo "NOTE: you have uncommitted changes. They will NOT be deployed; only commit ${rev:0:12} will."
 
@@ -119,7 +121,7 @@ On the server this will, where not already done:
   - create the bci-worker account (subuids, linger)
   - install the boundry-ci systemd units and bci-deploy
   - generate secrets under /etc/boundry-ci
-  - load the browser toolchain image for bci-worker (about 1 GB, only when it changed)
+  - load the toolchain images for bci-worker (1-2 GB each, only when changed)
   - start the new release, health-check it, and roll back if the checks fail
   - enable the worker and the hourly backup timer
 This is a shared production server.
@@ -154,7 +156,7 @@ if [ -n "$GITHUB_APP_ID" ]; then
   (umask 077; cp "$GITHUB_APP_KEY_FILE" "$up/github-app.pem"; printf '%s' "$GITHUB_WEBHOOK_SECRET" > "$up/github-webhook")
 fi
 {
-  for v in tag rev id ingress GITHUB_APP_ID GITHUB_INSTALLATIONS PUBLIC_HOST FELTDB_IMAGE FELTDB_CONTAINER CANARY_IMAGE TOOLCHAIN_IMAGE; do
+  for v in tag rev id ingress GITHUB_APP_ID GITHUB_INSTALLATIONS PUBLIC_HOST FELTDB_IMAGE FELTDB_CONTAINER CANARY_IMAGE TOOLCHAIN_IMAGES; do
     printf '%s=%q\n' "$v" "${!v}"
   done
 } > "$up/vars"
@@ -164,18 +166,22 @@ COPYFILE_DISABLE=1 tar -c -C "$up" . | r "tar -x --no-same-owner -C '$remote_dir
 
 r "bash '$remote_dir/deploy-remote.sh' '$remote_dir' prepare"
 
-step "Browser toolchain image $TOOLCHAIN_IMAGE"
 worker_podman='cd /home/bci-worker && runuser -u bci-worker -- env HOME=/home/bci-worker XDG_RUNTIME_DIR=/run/user/$(id -u bci-worker) podman'
 label=com.boundry.toolchain.source
-if [ "$(r "$worker_podman image inspect --format '{{index .Labels \"$label\"}}' '$TOOLCHAIN_IMAGE'" 2>/dev/null)" = "$toolchain_hash" ]; then
-  echo "already on the server"
-else
-  mkdir -p "$tmp/toolchain"
-  git show "$rev:$toolchain_file" > "$tmp/toolchain/Dockerfile"
+for t in $toolchains; do
+  image=${t%%=*}; file=${t#*=}; hash=$(git rev-parse "$rev:$file")
+  step "Toolchain image $image"
+  # </dev/null: ssh must not read this script's input.
+  if [ "$(r "$worker_podman image inspect --format '{{index .Labels \"$label\"}}' '$image'" 2>/dev/null </dev/null)" = "$hash" ]; then
+    echo "already on the server"
+    continue
+  fi
+  rm -rf "$tmp/toolchain"; mkdir "$tmp/toolchain"
+  git show "$rev:$file" > "$tmp/toolchain/Dockerfile"
   docker buildx build --platform "$platform" --load --provenance=false --sbom=false \
-    --label "$label=$toolchain_hash" -t "$TOOLCHAIN_IMAGE" "$tmp/toolchain"
+    --label "$label=$hash" -t "$image" "$tmp/toolchain"
   echo "shipping..."
-  docker save "$TOOLCHAIN_IMAGE" | gzip | r "gunzip | ($worker_podman load)"
-fi
+  docker save "$image" | gzip | r "gunzip | ($worker_podman load)"
+done
 
 r "bash '$remote_dir/deploy-remote.sh' '$remote_dir'"
