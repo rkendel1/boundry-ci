@@ -95,9 +95,14 @@ EOF
   exit 0
 fi
 
+[ "$platform" = linux/amd64 ] || die "the browser toolchain image is x86-64 only (deploy/toolchains/node-browser.Dockerfile)"
 docker info >/dev/null 2>&1 || die "Docker is not running on this machine"
 rev=$(git rev-parse HEAD)
 tag="boundry-ci:$rev"
+# The toolchain image browser pipelines name (.boundry/ci.yaml `image:`). Its label records the Dockerfile it was built from.
+toolchain_file=deploy/toolchains/node-browser.Dockerfile
+TOOLCHAIN_IMAGE="boundry-toolchain/node-browser:$(git show "$rev:$toolchain_file" | sed -n 's/^ARG PLAYWRIGHT_VERSION=//p')"
+toolchain_hash=$(git rev-parse "$rev:$toolchain_file")
 id="$(date -u +%Y%m%dT%H%M%SZ)-${rev:0:12}"
 [ -z "$(git status --porcelain)" ] || echo "NOTE: you have uncommitted changes. They will NOT be deployed; only commit ${rev:0:12} will."
 
@@ -114,6 +119,7 @@ On the server this will, where not already done:
   - create the bci-worker account (subuids, linger)
   - install the boundry-ci systemd units and bci-deploy
   - generate secrets under /etc/boundry-ci
+  - load the browser toolchain image for bci-worker (about 1 GB, only when it changed)
   - start the new release, health-check it, and roll back if the checks fail
   - enable the worker and the hourly backup timer
 This is a shared production server.
@@ -148,12 +154,28 @@ if [ -n "$GITHUB_APP_ID" ]; then
   (umask 077; cp "$GITHUB_APP_KEY_FILE" "$up/github-app.pem"; printf '%s' "$GITHUB_WEBHOOK_SECRET" > "$up/github-webhook")
 fi
 {
-  for v in tag rev id ingress GITHUB_APP_ID GITHUB_INSTALLATIONS PUBLIC_HOST FELTDB_IMAGE FELTDB_CONTAINER CANARY_IMAGE; do
+  for v in tag rev id ingress GITHUB_APP_ID GITHUB_INSTALLATIONS PUBLIC_HOST FELTDB_IMAGE FELTDB_CONTAINER CANARY_IMAGE TOOLCHAIN_IMAGE; do
     printf '%s=%q\n' "$v" "${!v}"
   done
 } > "$up/vars"
 remote_dir=$(r 'mktemp -d /root/bci-deploy.XXXXXXXX')
 [[ "$remote_dir" == /root/bci-deploy.* ]] || { remote_dir=""; die "could not create a temp directory on the server"; }
 COPYFILE_DISABLE=1 tar -c -C "$up" . | r "tar -x --no-same-owner -C '$remote_dir'"
+
+r "bash '$remote_dir/deploy-remote.sh' '$remote_dir' prepare"
+
+step "Browser toolchain image $TOOLCHAIN_IMAGE"
+worker_podman='cd /home/bci-worker && runuser -u bci-worker -- env HOME=/home/bci-worker XDG_RUNTIME_DIR=/run/user/$(id -u bci-worker) podman'
+label=com.boundry.toolchain.source
+if [ "$(r "$worker_podman image inspect --format '{{index .Labels \"$label\"}}' '$TOOLCHAIN_IMAGE'" 2>/dev/null)" = "$toolchain_hash" ]; then
+  echo "already on the server"
+else
+  mkdir -p "$tmp/toolchain"
+  git show "$rev:$toolchain_file" > "$tmp/toolchain/Dockerfile"
+  docker buildx build --platform "$platform" --load --provenance=false --sbom=false \
+    --label "$label=$toolchain_hash" -t "$TOOLCHAIN_IMAGE" "$tmp/toolchain"
+  echo "shipping..."
+  docker save "$TOOLCHAIN_IMAGE" | gzip | r "gunzip | ($worker_podman load)"
+fi
 
 r "bash '$remote_dir/deploy-remote.sh' '$remote_dir'"
