@@ -65,18 +65,27 @@ export class WorkerAgent {
   async runForever(): Promise<void> {
     await this.register();
     let lastRegister = Date.now();
+    // A second lane serves only deployment canaries, so a deploy's health check does not wait for the job in progress.
+    // Real jobs still run one at a time (the main lane); a canary is tiny (0.5 CPU, 256 MiB).
+    const canaryLane = (async () => {
+      while (!this.#stopped) {
+        const did = await this.runOnce("internal").catch((e) => { this.#log("canary lane error", { error: String(e.message) }); return false; });
+        if (!did && !this.#stopped) await sleep(this.o.pollMs ?? 2_000);
+      }
+    })();
     while (!this.#stopped) {
       const did = await this.runOnce().catch((e) => { this.#log("worker loop error", { error: String(e.message) }); return false; });
       // Re-register periodically: it refreshes the worker's liveness record even when idle.
       if (Date.now() - lastRegister > 30_000) { await this.register().catch(() => {}); lastRegister = Date.now(); }
       if (!did && !this.#stopped) await sleep(this.o.pollMs ?? 2_000);
     }
+    await canaryLane;
     this.#log("worker drained");
   }
 
   /** Lease and execute at most one job. Returns true if a job was processed. */
-  async runOnce(): Promise<boolean> {
-    const r = await this.#call("POST", "/v1/worker/lease", {});
+  async runOnce(lane: "any" | "internal" = "any"): Promise<boolean> {
+    const r = await this.#call("POST", "/v1/worker/lease", lane === "any" ? {} : { lane });
     if (r.status === 204) return false;
     if (r.status !== 200) throw new Error(`lease failed: ${r.status} ${JSON.stringify(r.json)}`);
     await this.execute(r.json as LeaseGrant);

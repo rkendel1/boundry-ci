@@ -397,3 +397,23 @@ test("artifact upload of bytes already stored (a reproducible rebuild) succeeds 
     assert.ok(await cp.store.get(C.artifacts, `sha256-${hex}`));
   } finally { server.close(); }
 });
+
+test("deploy canary jumps the build queue, and the internal lane serves only canaries", async () => {
+  const { cp, scm } = makeCp(db);
+  const { repo, s } = await newRepo(scm);
+  await cp.intake(push(repo, s)); // a real build, queued first
+  const runId = await cp.createCanary(`alpine@sha256:${"c".repeat(64)}`); // the deploy check, queued after it
+  const w = await worker(cp);
+
+  const g = (await cp.lease(w, "internal"))!;
+  assert.ok(g, "the internal lane leases the canary");
+  assert.equal(g.runId, runId);
+  assert.equal(await cp.lease(w, "internal"), null, "the internal lane never takes a real build, even when one is waiting");
+
+  const queued = await cp.store.query<JobRec>(C.jobs, [{ field: "state", eq: "queued" }], { limit: 50 });
+  assert.ok(queued.some((j) => j.repository === repo), "the real build is still queued");
+
+  // And the normal lane also prefers a canary to an older build.
+  const runId2 = await cp.createCanary(`alpine@sha256:${"c".repeat(64)}`);
+  assert.equal((await cp.lease(w))!.runId, runId2);
+});
