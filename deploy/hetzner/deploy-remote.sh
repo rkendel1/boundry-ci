@@ -145,6 +145,9 @@ if [ -f github-app.pem ]; then
 fi
 
 step "Apply (preflight, start, verify, roll back on failure)"
+# The canary is queued like any job and the worker runs one job at a time, so on a busy server it waits behind real
+# builds (214 s was measured against the default 180 s, which rolled back a healthy release). Allow 15 minutes.
+export BCI_DEPLOY_VERIFY_TIMEOUT_MS=${BCI_DEPLOY_VERIFY_TIMEOUT_MS:-900000}
 if ! bci apply "$bundle"; then
   echo
   echo "The release was not committed. Diagnose on the server with:"
