@@ -165,8 +165,8 @@ the default branch. The GitHub jobs carry `if: vars.BOUNDRY_CI != 'on'`, so both
 | appboundry | `build` (ci), `portal` (cloud-portal) | `host-isolation`, `boundry-images`, acceptance (need a container engine), publish workflows |
 | authboundry | `verify`, `portal`, `cli-smoke` linux-x64 | `cli-smoke` linux-arm64 and darwin (no such worker), release |
 
-Not cut over: **flow_db** `ci.yml`. `release.yml` promotes the candidate that run attests, and its stages need Docker and
-git provenance, which jobs here do not get. feltkit's release rehearsal needs `git worktree`, for the same reason.
+Not cut over: **flow_db** `ci.yml`. `release.yml` promotes the candidate that run attests, and its container stage needs
+Docker, which jobs here do not get.
 
 The `boundry-ci/browser-toolchain` status on this repository shows whether the deployed worker can take these jobs: if
 it stays pending, no worker advertises `linux-browser`, and a repository already switched has **no** test coverage.

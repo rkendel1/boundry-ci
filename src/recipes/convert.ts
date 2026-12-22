@@ -34,7 +34,7 @@ const COMMANDS: [RegExp, Outcome][] = [
 ];
 
 const ACTIONS: [RegExp, string][] = [
-  [/^actions\/checkout$/, "implicit:checkout (Boundry checks out the exact commit; .git is not available to jobs)"],
+  [/^actions\/checkout$/, "implicit:checkout (Boundry checks out the exact commit; .git holds that one commit, with no remote or credential)"],
   [/^actions\/setup-node$/, "implicit:toolchain (Boundry pins Node.js 22)"],
   [/^(dtolnay\/rust-toolchain|actions-rs\/toolchain)$/, "implicit:toolchain (Boundry pins its Rust toolchain image with rustfmt and clippy)"],
   [/^actions\/setup-go$/, "implicit:toolchain (Boundry pins Go 1.23)"],

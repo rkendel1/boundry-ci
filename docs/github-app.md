@@ -17,7 +17,7 @@ GitHub is a source adapter. Boundry CI never needs GitHub Actions to run anythin
 
 Token use, enforced in code (`src/scm/github.ts`) and tested (G1, G2):
 - Control plane token: requested with exactly `{contents: read, statuses: write, metadata: read}`.
-- Worker checkout token: a separate token requested with `{contents: read, metadata: read}`; used by the worker outside the job container; `.git` (and its credential config) is removed before the job starts.
+- Worker checkout token: a separate token requested with `{contents: read, metadata: read}`; used by the worker outside the job container; passed to git as a command-line header and never written to disk. The job gets a `.git` with that one commit and no remote, credential, hooks or logs.
 - Owners without a configured installation are refused; there is no fallback credential (G3).
 
 ## Verified (tests in this repository)
