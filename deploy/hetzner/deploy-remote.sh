@@ -8,12 +8,13 @@ die() { echo "ERROR: $*" >&2; exit 1; }
 step() { printf '\n==> %s\n' "$*"; }
 
 [ "$(id -u)" = 0 ] || die "must run as root"
-dir=${1:?usage: deploy-remote.sh <upload-dir>}
+dir=${1:?usage: deploy-remote.sh <upload-dir> [prepare]}
+phase=${2:-release} # "prepare" stops once bci-worker can run containers, so deploy.sh can load images for it
 cd "$dir"
 # shellcheck disable=SC1091
 . ./vars
 # shellcheck disable=SC2154
-: "$tag" "$rev" "$id" "$ingress"
+: "$tag" "$rev" "$id" "$ingress" "$TOOLCHAIN_IMAGE"
 
 step "Checking the host"
 command -v docker >/dev/null || die "docker is not installed"
@@ -77,6 +78,23 @@ as_worker podman image exists "$CANARY_IMAGE" || as_worker podman pull -q "$CANA
 as_worker podman run --rm --network none --user 65534:65534 --read-only --cap-drop ALL --entrypoint id "$CANARY_IMAGE" \
   || die "rootless Podman cannot run a container as bci-worker; fix that before deploying"
 as_worker mkdir -p /home/bci-worker/.local/share/containers
+[ "$phase" != prepare ] || exit 0
+
+step "Browser toolchain smoke test ($TOOLCHAIN_IMAGE)"
+# linux-browser is only advertised once this worker has proven it: the same sandbox flags as a job
+# (src/worker/executor.ts), with egress to the npm registry and a real Chromium launch.
+as_worker podman image exists "$TOOLCHAIN_IMAGE" || die "$TOOLCHAIN_IMAGE is not loaded for bci-worker"
+as_worker podman run --rm --network bridge --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges \
+  --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,size=1024m --memory 2048m --pids-limit 1024 -e HOME=/tmp "$TOOLCHAIN_IMAGE" \
+  node -e '
+    (async () => {
+      const r = await fetch("https://registry.npmjs.org/-/ping");
+      if (!r.ok) throw new Error("npm registry: HTTP " + r.status);
+      const b = await require("playwright").chromium.launch();
+      console.log("egress ok, Chromium " + b.version());
+      await b.close();
+    })().catch((e) => { console.error(e); process.exit(1); });' \
+  || die "a browser job cannot run as bci-worker; fix that before deploying"
 
 step "systemd units and bci-deploy"
 for u in boundry-ci.slice boundry-ci-worker.service boundry-ci-backup.service boundry-ci-backup.timer; do
@@ -104,7 +122,7 @@ FELTDB_IMAGE=$FELTDB_IMAGE node -e '
 const { execFileSync } = require("child_process");
 const [identity, id, revision, control, canary, appId, installs, publicHost] = process.argv.slice(1);
 const pin = (ref) => ({ ref, configDigest: JSON.parse(execFileSync("node", [identity, "identity", ref], { encoding: "utf8" })).configDigest });
-const settings = { workerCapabilities: "linux-small,linux-build", ociCli: "podman", casMinFreeBytes: 21474836480, leaseMs: 60000, requireGithubApp: !!appId };
+const settings = { workerCapabilities: "linux-small,linux-build,linux-browser", ociCli: "podman", casMinFreeBytes: 21474836480, leaseMs: 60000, requireGithubApp: !!appId };
 if (appId) Object.assign(settings, { githubAppId: appId, githubInstallations: installs });
 if (publicHost) settings.publicHost = publicHost;
 console.log(JSON.stringify({ releaseId: id, revision, images: { control: pin(control), feltdb: pin(process.env.FELTDB_IMAGE), canary: pin(canary) }, settings }, null, 2));

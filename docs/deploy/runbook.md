@@ -145,6 +145,23 @@ caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy
 
 Re-run `host-preflight.sh` and compare with the step-0 baseline: no existing container restarted, no other change.
 
+## 10. Cut a repository over from GitHub Actions
+
+Needs a release deployed with `linux-browser` (`npm run deploy:hetzner` loads the toolchain image and refuses to deploy
+if a browser job cannot run as `bci-worker`), the GitHub App installed on the repository, and its `.boundry/ci.yaml` on
+the default branch. The GitHub jobs carry `if: vars.BOUNDRY_CI != 'on'`, so both systems run until the switch.
+
+1. Push a commit or open a pull request. Wait for the `boundry-ci/<job>` statuses on it.
+2. Compare them with the GitHub jobs on the same commit. **Stop** if a verdict differs or a status stays pending.
+3. Switch: repository *Settings → Secrets and variables → Actions → Variables*, `BOUNDRY_CI` = `on`. The migrated jobs
+   show as skipped on GitHub from the next event. Skipped jobs are not billed.
+4. Roll back: delete the variable. For one run on GitHub without rolling back: *Actions → Run workflow*.
+
+| Repository | Jobs | Still on GitHub |
+|---|---|---|
+| feltkit | `test`, `e2e` | `isolation` (needs a container engine), `e2e-feltdb` (needs `FLOW_DB_READ_TOKEN`), publish workflows |
+| org-agent | `consistency`, `tests` | none |
+
 ## Host activation checklist
 
 | # | Step | Approval | Evidence to record |
