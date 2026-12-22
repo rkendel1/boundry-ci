@@ -18,4 +18,6 @@ RUN --mount=type=secret,id=build_ca,required=false \
     && node --version | grep -qx "v${NODE_VERSION}" \
     && npm install --prefix /opt/pw --no-audit --no-fund "playwright@${PLAYWRIGHT_VERSION}" && rm -rf /root/.npm \
     && chmod -R a+rX /opt/pw /ms-playwright
+# GitHub-hosted runners have it and the base image does not; feltkit's workspace test applies its patches with it.
+RUN apt-get update -q && apt-get install -y -q --no-install-recommends patch && rm -rf /var/lib/apt/lists/* && patch --version | head -1
 LABEL org.opencontainers.image.source=https://github.com/rkendel1/boundry-ci org.opencontainers.image.title="boundry toolchain: node-browser"
