@@ -5,6 +5,7 @@
 # a cache or /tmp by the pipeline.
 FROM mirror.gcr.io/library/rust@sha256:e18a79fc84dfcfc3ab5ba72290398a644c135c97eaa881447fddc354ee4701a3 AS rust
 FROM mirror.gcr.io/library/python@sha256:239247b4474bd06f64928957080b8b3f0e6b889288c1d1c9cbe77ad489628254 AS python
+FROM mirror.gcr.io/library/docker@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439 AS docker
 FROM mcr.microsoft.com/playwright@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27
 ARG NODE22_VERSION=22.24.0
 ARG NODE22_SHA256=041b90ba23e6cdf953295aa9eb437e4eba1e161eb492d52b63c1860ae428a463
@@ -36,4 +37,9 @@ RUN --mount=type=secret,id=build_ca,required=false \
 RUN --mount=type=secret,id=build_ca,required=false \
     if [ -f /run/secrets/build_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/build_ca; fi; \
     npm install --prefix /opt/pw --no-audit --no-fund playwright@1.63.0 && rm -rf /root/.npm && chmod -R a+rX /opt/pw
+# The Docker client and compose plugin only: appboundry's tests render compose files with `docker compose config`, and
+# skip without it. There is no daemon and no socket in a job, so nothing here can start a container.
+COPY --from=docker /usr/local/bin/docker /usr/local/bin/docker
+COPY --from=docker /usr/local/libexec/docker/cli-plugins/docker-compose /usr/local/libexec/docker/cli-plugins/docker-compose
+RUN docker compose version
 LABEL org.opencontainers.image.source=https://github.com/rkendel1/boundry-ci org.opencontainers.image.title="boundry toolchain: polyglot"
