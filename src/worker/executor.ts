@@ -59,7 +59,7 @@ export class OciExecutor {
     const exists = await new Promise<boolean>((r) => spawn(this.cli, ["volume", "inspect", vol], { stdio: "ignore" }).on("close", (c) => r(c === 0)));
     if (exists) return;
     await new Promise<void>((res, rej) => spawn(this.cli, ["run", "--rm", "--network", "none", "--cap-drop", "ALL", "--cap-add", "CHOWN", "--user", "0:0",
-      "--label", "com.boundry.owner=boundry-ci", "-v", `${vol}:/c`, "--entrypoint", "chown", image, this.jobUid, "/c"], { stdio: "ignore" })
+      "--label", "com.boundry.owner=boundry-ci", "--pull", image.startsWith("boundry-toolchain/") ? "never" : "missing", "-v", `${vol}:/c`, "--entrypoint", "chown", image, this.jobUid, "/c"], { stdio: "ignore" })
       .on("close", (c) => (c === 0 ? res() : rej(new Error(`cache volume init failed (${c})`)))));
   }
 
@@ -103,6 +103,9 @@ export class OciExecutor {
 
     const args = [
       "run", "--rm", "--name", name,
+      // Our toolchain images are loaded by the deploy, never published. If one is missing, fail rather than let the engine
+      // fetch that name from Docker Hub, where someone else could own it.
+      ...(job.image.startsWith("boundry-toolchain/") ? ["--pull", "never"] : []),
       "--user", this.jobUid,
       "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
       // exec is allowed: build/test tools legitimately run helpers from temp dirs (the workspace is executable anyway).

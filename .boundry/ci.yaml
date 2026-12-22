@@ -33,3 +33,15 @@ jobs:
       - name: pack
         run: mkdir -p out && npm pack --pack-destination out --silent > out/name.txt && mv "out/$(cat out/name.txt)" out/boundry-ci.tgz
     artifacts: [{ name: boundry-ci.tgz, path: out/boundry-ci.tgz, retention_days: 90 }]
+  # Proves the worker can run what feltkit and org-agent need: the toolchain image, npm egress and Chromium.
+  # If it stays pending, no worker advertises linux-browser and those repositories' jobs are not running either.
+  browser-toolchain:
+    name: browser toolchain (image, egress, Chromium)
+    image: boundry-toolchain/node-browser:1.63.0
+    requires: [linux-build, linux-browser]
+    network: egress
+    steps:
+      - name: npm registry is reachable
+        run: npm ping
+      - name: Chromium launches
+        run: node -e 'require("playwright").chromium.launch().then(async (b) => { console.log(b.version()); await b.close(); })'

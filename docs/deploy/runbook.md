@@ -147,13 +147,14 @@ Re-run `host-preflight.sh` and compare with the step-0 baseline: no existing con
 
 ## 10. Cut a repository over from GitHub Actions
 
-Needs a release deployed with `linux-browser` (`npm run deploy:hetzner` loads the toolchain image and refuses to deploy
+Needs a release deployed with `linux-browser` (`npm run deploy:hetzner` loads the toolchain images and refuses to deploy
 if a browser job cannot run as `bci-worker`), the GitHub App installed on the repository, and its `.boundry/ci.yaml` on
 the default branch. The GitHub jobs carry `if: vars.BOUNDRY_CI != 'on'`, so both systems run until the switch.
 
 1. Push a commit or open a pull request. Wait for the `boundry-ci/<job>` statuses on it.
 2. Compare them with the GitHub jobs on the same commit. **Stop** if a verdict differs or a status stays pending.
-3. Switch: repository *Settings → Secrets and variables → Actions → Variables*, `BOUNDRY_CI` = `on`. The migrated jobs
+3. Switch: repository *Settings → Secrets and variables → Actions → **Variables** tab*, `BOUNDRY_CI` = `on`. A secret
+   (Actions, Agents, Codespaces or Dependabot) of that name does nothing: the workflows read `vars.BOUNDRY_CI`. The migrated jobs
    show as skipped on GitHub from the next event. Skipped jobs are not billed.
 4. Roll back: delete the variable. For one run on GitHub without rolling back: *Actions → Run workflow*.
 
@@ -161,6 +162,14 @@ the default branch. The GitHub jobs carry `if: vars.BOUNDRY_CI != 'on'`, so both
 |---|---|---|
 | feltkit | `test`, `e2e` | `isolation` (needs a container engine), `e2e-feltdb` (needs `FLOW_DB_READ_TOKEN`), publish workflows |
 | org-agent | `consistency`, `tests` | none |
+| appboundry | `build` (ci), `portal` (cloud-portal) | `host-isolation`, `boundry-images`, acceptance (need a container engine), publish workflows |
+| authboundry | `verify`, `portal`, `cli-smoke` linux-x64 | `cli-smoke` linux-arm64 and darwin (no such worker), release |
+
+Not cut over: **flow_db** `ci.yml`. `release.yml` promotes the candidate that run attests, and its container stage needs
+Docker, which jobs here do not get.
+
+The `boundry-ci/browser-toolchain` status on this repository shows whether the deployed worker can take these jobs: if
+it stays pending, no worker advertises `linux-browser`, and a repository already switched has **no** test coverage.
 
 ## Host activation checklist
 

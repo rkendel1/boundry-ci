@@ -3,7 +3,7 @@
 // The worker owns no job state: everything it learns comes from, and is reported to, the control plane.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync, createReadStream, createWriteStream, statSync, mkdirSync } from "node:fs";
+import { mkdtempSync, rmSync, readdirSync, writeFileSync, createReadStream, createWriteStream, statSync, mkdirSync } from "node:fs";
 import { pipeline } from "node:stream/promises";
 import { Readable } from "node:stream";
 import { join } from "node:path";
@@ -220,16 +220,25 @@ export class LogStreamer {
   async flush() { this.#drain(); await this.#pending; }
 }
 
-async function checkout(g: LeaseGrant, ws: string): Promise<void> {
+/**
+ * Check out the exact commit. The job keeps a minimal .git so tools can name and compare the commit they run on
+ * (`git rev-parse HEAD`, `git status`): that one commit's objects and nothing that says where it came from. The credential
+ * is only ever a command-line header, so it is never written there; everything not on the keep list is removed regardless.
+ */
+export async function checkout(g: Pick<LeaseGrant, "sha"> & { checkout: NonNullable<LeaseGrant["checkout"]> }, ws: string): Promise<void> {
   const git = (args: string[]) => run("git", ["-C", ws, ...args]);
   await git(["init", "-q"]);
   const auth = g.checkout.header ? ["-c", `http.extraHeader=${g.checkout.header}`] : [];
   await git([...auth, "fetch", "-q", "--depth", "1", g.checkout.url, g.sha]);
   await git(["checkout", "-q", "--detach", "FETCH_HEAD"]);
-  await git(["config", "--unset-all", "http.extraHeader"]).catch(() => {});
   const head = (await run("git", ["-C", ws, "rev-parse", "HEAD"])).trim();
   if (head !== g.sha) throw new Error(`checkout mismatch: wanted ${g.sha}, got ${head}`);
-  rmSync(join(ws, ".git"), { recursive: true, force: true }); // jobs get source, not repository credentials/config
+  const dir = join(ws, ".git");
+  const keep = new Set(["HEAD", "objects", "refs", "index", "shallow"]);
+  for (const f of readdirSync(dir)) if (!keep.has(f)) rmSync(join(dir, f), { recursive: true, force: true });
+  writeFileSync(join(dir, "config"), "[core]\n\trepositoryformatversion = 0\n\tbare = false\n");
+  mkdirSync(join(dir, "info"));
+  writeFileSync(join(dir, "info", "exclude"), "/.boundry-ci-steps.sh\n/boundry-in/\n"); // ours, not changes to the source
   await run("chmod", ["-R", "a+rwX", ws]);
 }
 

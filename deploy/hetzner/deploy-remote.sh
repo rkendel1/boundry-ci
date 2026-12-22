@@ -14,7 +14,7 @@ cd "$dir"
 # shellcheck disable=SC1091
 . ./vars
 # shellcheck disable=SC2154
-: "$tag" "$rev" "$id" "$ingress" "$TOOLCHAIN_IMAGE"
+: "$tag" "$rev" "$id" "$ingress" "$TOOLCHAIN_IMAGES"
 
 step "Checking the host"
 command -v docker >/dev/null || die "docker is not installed"
@@ -88,21 +88,23 @@ as_worker podman run --rm --network none --user 65534:65534 --read-only --cap-dr
 runuser -u bci-worker -- mkdir -p /home/bci-worker/.local/share/containers
 [ "$phase" != prepare ] || exit 0
 
-step "Browser toolchain smoke test ($TOOLCHAIN_IMAGE)"
-# linux-browser is only advertised once this worker has proven it: the same sandbox flags as a job
-# (src/worker/executor.ts), with egress to the npm registry and a real Chromium launch.
-as_worker podman image exists "$TOOLCHAIN_IMAGE" || die "$TOOLCHAIN_IMAGE is not loaded for bci-worker"
-as_worker podman run --rm --network bridge --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges \
-  --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,size=1024m --memory 2048m --pids-limit 1024 -e HOME=/tmp "$TOOLCHAIN_IMAGE" \
-  node -e '
-    (async () => {
-      const r = await fetch("https://registry.npmjs.org/-/ping");
-      if (!r.ok) throw new Error("npm registry: HTTP " + r.status);
-      const b = await require("playwright").chromium.launch();
-      console.log("egress ok, Chromium " + b.version());
-      await b.close();
-    })().catch((e) => { console.error(e); process.exit(1); });' \
-  || die "a browser job cannot run as bci-worker; fix that before deploying"
+# linux-browser is only advertised once this worker has proven it for every toolchain image: the same sandbox flags as
+# a job (src/worker/executor.ts), with egress to the npm registry and a real Chromium launch.
+for image in $TOOLCHAIN_IMAGES; do
+  step "Toolchain smoke test ($image)"
+  as_worker podman image exists "$image" || die "$image is not loaded for bci-worker"
+  as_worker podman run --rm --network bridge --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges \
+    --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,size=1024m --memory 2048m --pids-limit 1024 -e HOME=/tmp "$image" \
+    node -e '
+      (async () => {
+        const r = await fetch("https://registry.npmjs.org/-/ping");
+        if (!r.ok) throw new Error("npm registry: HTTP " + r.status);
+        const b = await require("/opt/pw/node_modules/playwright").chromium.launch();
+        console.log("egress ok, Chromium " + b.version());
+        await b.close();
+      })().catch((e) => { console.error(e); process.exit(1); });' \
+    || die "a job cannot run in $image as bci-worker; fix that before deploying"
+done
 
 step "systemd units and bci-deploy"
 for u in boundry-ci.slice boundry-ci-worker.service boundry-ci-backup.service boundry-ci-backup.timer; do
