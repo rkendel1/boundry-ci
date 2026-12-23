@@ -6,16 +6,17 @@ the platform compose project, `/etc/caddy` (until step 9), the firewall, or the 
 
 Layout: `/opt/boundry-ci/{releases/<id>,active,current,bin}`, `/etc/boundry-ci/{secrets,repo-secrets,deployer,worker}`,
 `/var/lib/boundry-ci/{feltdb,data,work,deployments.jsonl}`, `/var/backups/boundry-ci`.
+`<host>` is the address of the Hetzner host. It is not kept in this repository.
 Identities: uid 21030 (control), uid 21031 (CI FeltDB), account `bci-worker` (worker + rootless Podman).
 
 ## 0. Read-only checks (no approval needed)
 
 ```bash
-appboundry/deploy/boundry/host-preflight.sh root@95.217.199.123 host-preflight.json
+appboundry/deploy/boundry/host-preflight.sh root@<host> host-preflight.json
 ```
 
 ```bash
-ssh root@95.217.199.123 'bash -s' < deploy/hetzner/ci-preflight.sh
+ssh root@<host> 'bash -s' < deploy/hetzner/ci-preflight.sh
 ```
 
 Record both outputs in `docs/deploy/readiness-report.md`. Size `boundry-ci.slice` from them.
@@ -56,11 +57,11 @@ BCI_IDENTITY_SCRIPT=../appboundry/deploy/boundry/image-identity.mjs deploy/hetzn
 `settings.json` must set `githubAppId`, `githubInstallations` (`rkendel1=<installation id>`), `publicHost`. It must not set `allowRootfulExecutor`.
 
 ```bash
-appboundry/deploy/boundry/ship-images.sh root@95.217.199.123 boundry-ci:<commit> <canary-image>@sha256:<digest>
+appboundry/deploy/boundry/ship-images.sh root@<host> boundry-ci:<commit> <canary-image>@sha256:<digest>
 ```
 
 ```bash
-scp -r ./releases/<release-id> root@95.217.199.123:/root/boundry-ci-releases/
+scp -r ./releases/<release-id> root@<host>:/root/boundry-ci-releases/
 ```
 
 ## 3. Secrets (operator-supplied, never committed, never in an image)
