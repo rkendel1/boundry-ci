@@ -6,7 +6,7 @@
 #   npm run deploy:hetzner -- --ingress   ...and also add the Caddy route for PUBLIC_HOST
 #   npm run deploy:hetzner -- --yes       do not ask for confirmation
 #
-# Settings come from deploy/hetzner/deploy.env if it exists (see deploy.env.example).
+# Settings come from deploy/hetzner/deploy.env (see deploy.env.example). HOST is the only one that is required.
 # The host side is deploy-remote.sh; the install itself is `bci-deploy apply`, which verifies and rolls back.
 # Runs on macOS's bash 3.2.
 set -euo pipefail
@@ -28,7 +28,7 @@ for a in "$@"; do
   esac
 done
 
-HOST=root@95.217.199.123
+HOST=""
 GITHUB_APP_ID=""
 GITHUB_INSTALLATIONS=""
 GITHUB_APP_KEY_FILE=""
@@ -44,6 +44,7 @@ if [ -f "$here/deploy.env" ]; then
   # shellcheck disable=SC1091
   . "$here/deploy.env"
 fi
+[ -n "$HOST" ] || die "HOST is empty: set it in deploy/hetzner/deploy.env (see deploy.env.example)"
 
 if [ -n "$GITHUB_APP_ID$GITHUB_INSTALLATIONS$GITHUB_APP_KEY_FILE$GITHUB_WEBHOOK_SECRET" ]; then
   for v in GITHUB_APP_ID GITHUB_INSTALLATIONS GITHUB_APP_KEY_FILE GITHUB_WEBHOOK_SECRET; do

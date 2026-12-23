@@ -6,7 +6,7 @@ Evidence-first. Each claim names its source. "Not verified" means exactly that.
 
 | Area | Status | Evidence / blocker |
 |---|---|---|
-| Hetzner host 95.217.199.123 | **Not inspected** | TCP 22 refused from this session; no host credentials here. All host facts below come from repository documents, not the live host. |
+| Hetzner host (`<host>`) | **Not inspected** | TCP 22 refused from this session; no host credentials here. All host facts below come from repository documents, not the live host. |
 | Repositories | 30 repos with workflows cloned and parsed (6 private, 24 public) | `docs/discovery/workflow-jobs.json` (257 jobs, 122 workflows) |
 | Repositories with no workflows | inspected: `feltdb_intent`, `frame`, `ledger`, `multiplayer`, `resolver-control`, `saaskit` | no `.github/workflows` |
 | Remaining repositories | **Not inspected** | `list_repos` was truncated (>200 repos). Code search shows ~100 more repos with workflows, nearly all forks of third-party projects (e.g. Cognee2, kongapi, haystack, vscode, appsmith). Owner must confirm none are Boundry-active. Private repos not attached to this session (e.g. `ii8`, `attn`, `brain`, `synapse`, `acord`, `agent`) were not inspected. |

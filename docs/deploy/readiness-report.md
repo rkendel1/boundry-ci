@@ -1,6 +1,6 @@
 # Host capacity and deployment-readiness report
 
-Date: 2026-11-16. **The Hetzner host (95.217.199.123) was not inspected**: TCP 22 is refused from the
+Date: 2026-11-16. **The Hetzner host (`<host>` below) was not inspected**: TCP 22 is refused from the
 environment this work ran in, and no host credentials exist there. Nothing below is an observation of
 the live host. Each item says where its evidence comes from.
 
@@ -9,11 +9,11 @@ the live host. Each item says where its evidence comes from.
 Run both, read-only, and attach the output to this report before activation:
 
 ```bash
-appboundry/deploy/boundry/host-preflight.sh root@95.217.199.123 host-preflight.json
+appboundry/deploy/boundry/host-preflight.sh root@<host> host-preflight.json
 ```
 
 ```bash
-ssh root@95.217.199.123 'bash -s' < deploy/hetzner/ci-preflight.sh
+ssh root@<host> 'bash -s' < deploy/hetzner/ci-preflight.sh
 ```
 
 | Question | Answered by | Status |
