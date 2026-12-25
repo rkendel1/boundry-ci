@@ -10,7 +10,8 @@ import { FeltDbProcess, FakeScm, MapSecrets, Clock, makeCp, sha } from "./helper
 import { ControlPlane, C, AuthorityError, Conflict, type JobRec, type RunRec, type AttemptRec, type WorkerRec } from "../src/control/core.ts";
 import { createControlServer } from "../src/control/http.ts";
 import { ContentStore, DigestMismatch, StorageExhausted } from "../src/artifacts/cas.ts";
-import { OciExecutor } from "../src/worker/executor.ts";
+import { OciExecutor, envFileValue } from "../src/worker/executor.ts";
+import { LogStreamer } from "../src/worker/agent.ts";
 import { compile } from "../src/spec/compile.ts";
 import { StoreUnavailable } from "../src/store/feltdb.ts";
 import { sha256Hex } from "../src/canonical.ts";
@@ -255,6 +256,36 @@ test("11 concurrent commits to one ref: newer run supersedes (cancels) older run
   assert.equal((await cp.store.get<RunRec>(C.runs, r2.runId!))!.state, "running");
 });
 
+test("11b a concurrency group reaches only its own repository and trust level; a fork only its own pull request", async () => {
+  const { cp, scm, clock } = makeCp(db);
+  const spec = (group: string) => `version: 1\non: {push: {}, pull_request: {}}\nconcurrency: {group: "${group}", cancel_in_progress: true}\njobs: {j: {image: alpine, steps: [{run: "true"}]}}\n`;
+  const { repo, s } = await newRepo(scm, spec("${repository}/${ref}"));
+  const group = `${repo}/refs/heads/main`; // the victim's group, spelled out by someone else's pipeline
+  const start = async (repository: string, source: string, over: Record<string, unknown> = {}) => {
+    clock.advance(1000);
+    const c = sha(++n); scm.files.set(`${repository}@${c}`, source);
+    return (await cp.intake({ ...push(repository, c), ...over })).runId!;
+  };
+  const pr = (num: number, trusted = false) => ({ kind: "pull_request", ref: `refs/pull/${num}/head`, trusted, baseBranch: "main" });
+  const state = async (id: string) => (await cp.store.get<RunRec>(C.runs, id))!.state;
+
+  const main = (await cp.intake(push(repo, s))).runId!;
+  await start(`evil/${uniq()}`, spec(group), pr(1));
+  assert.equal(await state(main), "running", "a fork PR in another repository");
+  await start(`other/${uniq()}`, spec(group));
+  assert.equal(await state(main), "running", "a trusted push in another repository");
+  const fork1 = await start(repo, spec(group), pr(1));
+  assert.equal(await state(main), "running", "a fork PR in the same repository");
+
+  const fork2 = await start(repo, spec(group), pr(2));
+  assert.equal(await state(fork1), "running", "another contributor's PR");
+  const fork1b = await start(repo, spec(group), pr(1));
+  assert.deepEqual([await state(fork1), await state(fork2), await state(fork1b)], ["cancelled", "running", "running"], "a new commit still supersedes its own PR");
+
+  const main2 = await start(repo, spec(group), pr(3, true)); // trusted, same repository, same group: still superseded, across refs
+  assert.deepEqual([await state(main), await state(main2), await state(fork2)], ["cancelled", "running", "running"]);
+});
+
 test("12 unauthorized release: untrusted PR cannot run release; wrong capability cannot lease; wrong approver rejected", async () => {
   const { cp, scm } = makeCp(db, new FakeScm(), new Clock(), new MapSecrets({}));
   const prSpec = SPEC.replace("when: { events: [tag] }", "");
@@ -295,6 +326,46 @@ test("13 secrets: untrusted job requesting secrets fails at intake; nothing is e
   assert.equal(await cp.lease(w), null);
   assert.equal(resolved, 0);
   assert.equal((await cp.store.get<RunRec>(C.runs, r.runId!))!.state, "failed");
+});
+
+test("13b secrets are masked in every form a job can print them, however the output is split", async () => {
+  const body = ["MIIEvQIBADANBgkqhkiG9w0B", "AQEFAASCBKcwggSjAgEAAoIB", "Zz9="];
+  const lines = ["-----BEGIN PRIVATE KEY-----", ...body, "-----END PRIVATE KEY-----"];
+  const mask = async (secrets: string[], text: string) => {
+    const got: string[] = [];
+    const l = new LogStreamer(async (seq, d) => { assert.equal(seq, got.length); assert.ok(d.length <= 64 * 1024); got.push(d); }, secrets);
+    l.write(text); await l.flush();
+    return got.join("");
+  };
+  // Stored with real newlines, or on one line with a literal \n (the only way a secrets file can hold a key).
+  for (const secret of [lines.join("\n"), lines.join("\r\n"), lines.join("\\n")]) {
+    for (const printed of [envFileValue(secret), lines.join("\n"), lines.join("\r\n"), lines.map((x) => `    ${x}`).join("\n"), JSON.stringify({ key: lines.join("\n") })]) {
+      const out = await mask([secret], `before ${printed} after\n`);
+      for (const x of lines) assert.ok(!out.includes(x), `${x} leaked in ${out}`);
+      assert.match(out, /^before /); assert.match(out, / after\n$/);
+    }
+  }
+  assert.equal(await mask(["hunter2-long"], "x hunter2-long y\n"), "x *** y\n");
+  assert.equal(await mask(["abc"], "abc\n"), "abc\n", "too short to mask without mangling logs");
+  assert.equal(await mask(["abcd", "abcdefgh"], "1 abcdefgh 2 abcd 3\n"), "1 *** 2 *** 3\n");
+
+  // A secret that arrives in pieces, with the periodic flush firing between them.
+  const pieces = async (secrets: string[], parts: string[]) => {
+    const got: string[] = []; const l = new LogStreamer(async (_s, d) => { got.push(d); }, secrets);
+    for (const p of parts) { l.write(p); l.drain(); }
+    await l.flush();
+    return got.join("").replace(/(\*\*\*)+/g, "***");
+  };
+  const cuts = (secrets: string[], text: string, at: number) => pieces(secrets, [text.slice(0, at), text.slice(at)]);
+  for (let at = 0; at <= 20; at++) assert.equal(await cuts(["hunter2-long"], "ab hunter2-long cd\n", at), "ab *** cd\n", `split at ${at}`);
+  for (let at = 0; at <= 12; at++) assert.equal(await cuts(["abcd", "abcdefgh"], "1 abcdefgh 2", at), "1 *** 2", `longer secret, split at ${at}`);
+  for (let at = 0; at <= 12; at++) assert.equal(await cuts(["wxyzab", "abQQ"], "1 wxyzabQQ 2", at), "1 *** 2", `overlapping secrets, split at ${at}`);
+  assert.equal(await pieces(["wxyzab", "abQQ"], [..."1 wxyzabQQ 2 wxyz"]), "1 *** 2 wxyz", "one character at a time; an unfinished secret is sent at the end");
+
+  // Large output without a line break: nothing is lost, and memory stays bounded.
+  const big = "a".repeat(200_000);
+  assert.equal(await mask(["hunter2-long"], big + "hunter2-long" + big), `${big}***${big}`);
+  assert.equal((await mask(["hunter2-long"], "line\n".repeat(50_000))).length, 250_000);
 });
 
 test("14 artifact digest mismatch is refused; result citing an unstored artifact fails the job", async () => {

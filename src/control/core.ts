@@ -215,7 +215,7 @@ export class ControlPlane {
     if (!res.duplicate) {
       for (const u of live) {
         if (!u.plan) continue;
-        if (u.plan.concurrency?.cancelInProgress) await this.#supersede(u.runId, u.plan.concurrency.group, now);
+        if (u.plan.concurrency?.cancelInProgress) await this.#supersede(u.runId);
         await this.advance(u.runId); // settles jobs that failed authority checks at intake
       }
       if (ev.kind === "push" && ev.ref.startsWith("refs/heads/")) {
@@ -326,15 +326,22 @@ export class ControlPlane {
     }
   }
 
-  async #supersede(runId: string, group: string, now: number) {
-    const others = await this.store.query<RunRec>(C.runs, [{ field: "concurrencyGroup", eq: group }, { field: "state", eq: "running" }], { limit: 100 });
-    const me = others.find((r) => r.id === runId);
-    for (const r of others) {
-      if (r.id === runId) continue;
-      if (me && (r.createdAt > me.createdAt || (r.createdAt === me.createdAt && r.id > runId))) continue; // only older runs
+  /**
+   * Cancel older runs of the same concurrency group. The group name comes from the pipeline file, which on a fork is
+   * written by an outsider, so the name alone grants nothing: it reaches only runs of the same repository and trust
+   * level, and from an untrusted run only those of its own ref (its own pull request).
+   */
+  async #supersede(runId: string) {
+    const me = await this.store.get<RunRec>(C.runs, runId);
+    if (!me?.concurrencyGroup) return;
+    const older = await this.store.query<RunRec>(C.runs, [
+      { field: "concurrencyGroup", eq: me.concurrencyGroup }, { field: "state", eq: "running" },
+      { field: "repository", eq: me.repository }, { field: "trusted", eq: me.trusted }, ...(me.trusted ? [] : [{ field: "ref", eq: me.ref }]),
+    ], { limit: 100 });
+    for (const r of older) {
+      if (r.id === runId || r.createdAt > me.createdAt || (r.createdAt === me.createdAt && r.id > runId)) continue; // only older runs
       await this.cancelRun(r.id, `superseded by ${runId}`);
     }
-    void now;
   }
 
   // ───────────────────────── workers & leases ─────────────────────────
