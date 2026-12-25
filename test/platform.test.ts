@@ -362,6 +362,14 @@ test("13b secrets are masked in every form a job can print them, however the out
   for (let at = 0; at <= 12; at++) assert.equal(await cuts(["wxyzab", "abQQ"], "1 wxyzabQQ 2", at), "1 *** 2", `overlapping secrets, split at ${at}`);
   assert.equal(await pieces(["wxyzab", "abQQ"], [..."1 wxyzabQQ 2 wxyz"]), "1 *** 2 wxyz", "one character at a time; an unfinished secret is sent at the end");
 
+  // Output cut off at the job's limit, wherever that is: the first part of a secret is not sent.
+  const text = "ab hunter2-long wxyzabQQ cd";
+  for (let at = 0; at <= text.length; at++) {
+    const got: string[] = []; const l = new LogStreamer(async (_s, d) => { got.push(d); }, ["hunter2-long", "wxyzab", "abQQ"]);
+    l.write(text.slice(0, at)); l.cutOff(); l.write("\nended\n"); await l.flush();
+    assert.match(got.join(""), /^[ab]{0,2}( (\*\*\*( (\*\*\*( c?d?)?)?)?)?)?\nended\n$/, `cut off at ${at}`);
+  }
+
   // Large output without a line break: nothing is lost, and memory stays bounded.
   const big = "a".repeat(200_000);
   assert.equal(await mask(["hunter2-long"], big + "hunter2-long" + big), `${big}***${big}`);

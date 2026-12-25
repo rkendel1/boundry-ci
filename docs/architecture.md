@@ -8,7 +8,7 @@ One control-plane process, one dedicated FeltDB instance, N workers. Logical com
 |---|---|---|
 | boundry-ci-control | `src/control/core.ts`, `src/control/http.ts` | intake, compilation, DAG scheduling, leases, recovery, operator API |
 | boundry-ci-worker | `src/worker/agent.ts` | registration, leasing, heartbeats, checkout, log/artifact upload |
-| boundry-ci-executor | `src/worker/executor.ts` | container lifecycle, limits, network, timeout, disk quota, cleanup |
+| boundry-ci-executor | `src/worker/executor.ts` | container lifecycle, limits, network, timeout, disk and output limits, cleanup after dead workers |
 | artifacts & caches | `src/artifacts/cas.ts`, executor cache volumes | immutable content-addressed bytes; disposable, trust-scoped caches |
 | source adapter | `src/scm/types.ts`, `src/scm/github.ts` | webhook verification, normalization, file reads, statuses |
 | pipeline contract | `schema/ci.v1.schema.json`, `src/spec/compile.ts` | `.boundry/ci.yaml` v1, deterministic compilation |
@@ -61,6 +61,30 @@ source provider.
 ## Trust model
 
 `trusted` is decided by the source adapter: pushes, tags and releases are trusted; pull requests are trusted only when the head repository equals the base repository. Untrusted runs: no secrets (rejected at intake), no release/deploy jobs (rejected at intake and again at lease), approvals refused, caches in a separate `u` namespace. Release/deploy jobs must pin images by digest, require the `release`/`deploy` capability and explicit `permissions`, and never mount caches.
+
+## What a job can use, and what ends it
+
+Memory, CPU and process limits are the kernel's. The rest is enforced by the worker, so this says what holds and what does not. A job that breaks a limit fails with one reason (`timed out after …`, `output exceeded …`, `workspace exceeded …`), whatever its exit code. Tested with real containers: `npm run test:executor`.
+
+**Time, cancel, lost lease.** The worker kills the container and repeats that until it is gone, so a cancel or timeout also holds while the image is still being pulled. A worker that lives but cannot reach the control plane does not know that its lease is lost: its job goes on, at most until the timeout. Its result no longer counts.
+
+**The end of the worker** (crash, SIGKILL, out of memory). A job's container ends with its worker:
+
+- The container's first process waits on an input that only the worker holds open. When the worker is gone, everything in the container is killed (measured: within 0.2 s). The steps do not get this input, and nothing is ever sent through it.
+- A hostile job can disable that watcher: it runs as the same user. Its container is then ended when a worker next starts on the same engine, or within a minute by one that is running. Workers find such containers by a label that names the worker process (boot, pid namespace, pid, start time) and never end one whose worker still lives.
+- If that cannot be decided (the worker ran on another machine, or in another pid namespace, as in a container of its own), the container is left alone until 5 minutes after the job's timeout.
+- Not covered: a hostile job on an engine where no worker ever starts again.
+- The dead worker's workspace and the job's env file (mode 0600, it holds the job's secrets) stay on the disk until a worker with the same work and temporary directories starts. If their owner cannot be decided, they stay for a day.
+
+**Output** (`resources.output_mb`, default 16, at most 64). Standard output and error together, in bytes, before masking. At the limit the job ends and nothing after it is stored. A slow control plane makes the worker queue at most this much.
+
+**Disk** (`resources.disk_mb`). This is not a quota. What holds:
+
+- A job whose workspace is over the limit when it ends has failed. It is measured after the container is gone, so this does not depend on timing.
+- A single file cannot grow beyond `disk_mb`, or `memory_mb` if that is larger, because `/tmp` may hold such a file. The kernel enforces this for every file the job writes, also in `/tmp` and caches. The program gets SIGXFSZ (exit code 153, "File size limit exceeded") or, if it ignores that signal as Python and Node.js do, the error `EFBIG`, "File too large".
+- While the job runs, the workspace is measured every 0.5 s, and less often if it is big: measuring takes at most a tenth of the time (130,000 files: 0.25 s, so every 2.5 s).
+
+What remains possible: between two measurements a job can write as much, in many files, as the disk takes. Not counted at all are deleted files that are still open, cache volumes, and volumes that the image itself declares. File sizes are counted, not blocks, so very many tiny files need more disk than counted. Keep free space on the worker's disk accordingly; a hard limit would need a file system with quotas.
 
 ## Release and deployment (designed, not yet implemented)
 

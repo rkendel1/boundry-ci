@@ -37,7 +37,8 @@ export interface PlanJob {
   requires: string[];
   needs: string[]; // plan job keys
   network: "none" | "egress";
-  resources: { cpus: number; memoryMb: number; diskMb: number; pids: number };
+  /** `outputMb` only when declared: the worker's default applies otherwise. */
+  resources: { cpus: number; memoryMb: number; diskMb: number; pids: number; outputMb?: number };
   timeoutMinutes: number;
   retry: { maxAttempts: number; on: string[] };
   env: Record<string, string>;
@@ -217,7 +218,7 @@ function toPlanJob(id: string, job: any, matrix: Record<string, any>): PlanJob {
     requires: [...(job.requires ?? DEFAULTS.requires)].sort(),
     needs: [...(job.needs ?? [])],
     network: job.network ?? DEFAULTS.network,
-    resources: { cpus: res.cpus, memoryMb: res.memory_mb, diskMb: res.disk_mb, pids: res.pids },
+    resources: { cpus: res.cpus, memoryMb: res.memory_mb, diskMb: res.disk_mb, pids: res.pids, ...(res.output_mb ? { outputMb: res.output_mb } : {}) },
     timeoutMinutes: job.timeout_minutes ?? DEFAULTS.timeout_minutes,
     retry: { maxAttempts: job.retry?.max_attempts ?? DEFAULTS.retry.max_attempts, on: [...(job.retry?.on ?? DEFAULTS.retry.on)].sort() },
     env,

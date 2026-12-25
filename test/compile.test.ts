@@ -55,6 +55,14 @@ test("compilation is deterministic and records source + plan digests", () => {
   assert.notEqual(c.planDigest, a.planDigest);
 });
 
+test("the output limit is a bounded resource, and in the plan only when declared", () => {
+  const spec = (r: string) => `version: 1\non: { push: {} }\njobs: { j: { image: alpine, resources: { ${r} }, steps: [{ run: "true" }] } }\n`;
+  const resources = (r: string) => compile(spec(r), ctx()).plan.jobs[0].resources;
+  assert.equal(resources("output_mb: 64").outputMb, 64);
+  assert.deepEqual(resources("cpus: 1"), { cpus: 1, memoryMb: 2048, diskMb: 4096, pids: 1024 }, "plans and digests of existing pipelines do not change");
+  for (const bad of ["0", "65", "1.5"]) assert.throws(() => compile(spec(`output_mb: ${bad}`), ctx()), SpecError);
+});
+
 test("matrix expansion, needs fan-in, templates and env merge", () => {
   const { plan } = compile(SPEC, ctx());
   assert.deepEqual(plan.jobs.map((j) => j.key), ["build", "test[node=20]", "test[node=22]"]);
