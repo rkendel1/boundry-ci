@@ -1,0 +1,316 @@
+# Script output, collected 2026-12-25 17:40-18:05 UTC. Window: 2026-11-25 to 2026-12-25 unless a script says otherwise.
+
+## corpus.mjs
+{ wf: 37, jobs: 72, steps: 527, runSteps: 299, useSteps: 228 }
+--job features
+69	step.uses
+68	runs-on ubuntu
+38	job.timeout-minutes
+37	ctx.github
+23	job.needs
+22	step.env
+17	job.env
+15	ctx.env
+15	ctx.inputs
+14	ctx.secrets
+14	step.working-directory
+13	job.if
+11	step.if
+11	job.strategy
+11	matrix.static
+11	ctx.matrix
+10	ctx.vars
+10	fn.always
+9	step.id
+9	ctx.steps
+8	job.if = BOUNDRY gate only
+7	GITHUB_OUTPUT
+7	job.permissions
+7	uses container engine
+7	uses sudo
+6	ctx.runner
+6	job.environment
+6	GITHUB_ENV
+5	GITHUB_STEP_SUMMARY
+5	job.outputs
+5	ctx.needs
+4	uses apt
+4	job.defaults
+3	step.continue-on-error
+3	fn.hashFiles
+3	fn.fromJSON
+3	runs-on matrix
+3	matrix.include
+1	step.timeout-minutes
+1	step.shell
+1	job.uses
+1	job.with
+1	runs-on "(reusable)"
+1	fn.contains
+1	uses gh
+--workflow features
+34	wf.permissions
+33	on.workflow_dispatch
+29	wf.concurrency
+25	on.pull_request
+17	on.push
+16	on.push.branches
+15	on.pull_request.paths
+10	on.workflow_dispatch.inputs
+7	wf.env
+4	on.schedule
+4	on.push.paths
+2	on.pull_request.branches
+1	on.workflow_call
+1	on.workflow_call.inputs
+1	on.push.tags
+--uses
+86	actions/checkout
+47	actions/setup-node
+23	actions/upload-artifact
+17	dtolnay/rust-toolchain
+11	Swatinem/rust-cache
+10	pnpm/action-setup
+7	./.github/actions/setup-built-workspace
+7	actions/download-artifact
+7	actions/setup-go
+4	actions/cache
+3	actions/setup-java
+2	actions/setup-python
+1	taiki-e/install-action
+1	oven-sh/setup-bun
+1	docker/login-action
+1	rust-lang/crates-io-auth-action
+
+## coverage.mjs
+jobs 72 no blockers 1
+57	toolchain actions
+39	github/env/vars context expressions
+24	artifact actions
+15	cache actions
+15	dispatch inputs
+14	secrets
+13	GITHUB_ENV/OUTPUT/PATH
+11	step if/always()
+11	job outputs
+7	composite (local) action
+7	container engine
+7	sudo/apt
+6	environment (approval/secrets)
+3	continue-on-error
+3	dynamic matrix/fromJSON
+3	OIDC
+3	matrix.include
+2	linux-arm64
+2	macOS
+1	other action: docker/login-action
+1	reusable workflow
+1	other action: rust-lang/crates-io-auth-action
+1	gh/GitHub API
+
+staged coverage
+1/72	+ nothing (checkout+run, static matrix, needs)
+9/72	+ toolchain actions -> images
+17/72	+ context expressions + env/output files + step if/continue-on-error
+21/72	+ cache actions
+30/72	+ artifact actions
+36/72	+ local composite actions
+38/72	+ dispatch inputs
+45/72	+ job outputs + fromJSON + reusable workflow
+51/72	+ secrets
+56/72	+ sudo/apt in prepared image
+62/72	+ container engine in job
+65/72	+ environments
+69/72	+ OIDC + publish actions + gh API
+70/72	+ linux-arm64
+72/72	+ macOS
+72/72	+ Windows
+left []
+
+## metrics.mjs
+runs 2028 { failure: 1137, success: 659, cancelled: 93, null: 2, skipped: 137 } executed jobs 4425 cost $224.47
+success 2850 $118.07 bill min 14256
+failure 1398 $51.58 bill min 8391
+cancelled 177 $54.82 bill min 9136
+timed_out 0 $0.00 bill min 0
+cost per successful job (all spend / successes) $0.08  cost of a successful job alone $0.04
+GitHub first-job start latency min p50 0.07 p90 0.32 p99 7.25 max 322.15 n 1834
+before cutover jobs 3164 $132.41 days 27.7 per day $4.77 without portal hang $4.62 success% 56
+since cutover jobs 1261 $92.06 days 2.9 per day $31.63 without portal hang $14.36 success% 86
+repeat executions of same job+sha 229 $15.56 ; after an earlier success 189 $11.68
+round-up overhead $16.88 jobs under 1 min 1017
+job+sha with both red and green 5 red executions 5 $0.21
+main red→green hours p50 13.01 p90 220.57 n 57 still red 7 [
+  'appboundry|cloud-portal.yml|portal',
+  'feltkit|ci.yml|e2e-feltdb',
+  'flow_db|ci.yml|Package tests (CLIs and scaffolder)',
+  'appport|ci.yml|build',
+  'appboundry|ci.yml|build',
+  'flow_db|ci.yml|E2E Acceptance (durability)',
+  'feltkit|ci.yml|isolation'
+]
+  $54.64 appboundry/cloud-portal.yml jobs=249 ok=0% per-ok=$54.64
+  $42.77 feltkit/ci.yml jobs=1044 ok=46% per-ok=$0.09
+  $37.93 authboundry/cli-smoke.yml jobs=340 ok=99% per-ok=$0.11 mac=$34.60
+  $27.22 flow_db/ci.yml jobs=1272 ok=93% per-ok=$0.02
+  $23.17 appboundry/ci.yml jobs=284 ok=7% per-ok=$1.22
+  $13.74 org-agent/control-plane.yml jobs=176 ok=77% per-ok=$0.10
+   $5.99 appboundry/host-isolation.yml jobs=128 ok=48% per-ok=$0.10
+   $2.98 authboundry/architecture-invariants.yml jobs=92 ok=99% per-ok=$0.03
+   $1.89 appboundry/feltkit-deploy-acceptance.yml jobs=145 ok=6% per-ok=$0.21
+   $1.88 feltkit/release-rehearsal.yml jobs=166 ok=86% per-ok=$0.01
+   $1.79 authboundry/release.yml jobs=19 ok=84% per-ok=$0.11 mac=$1.43
+   $1.73 flow_db/proof-qualification.yml jobs=54 ok=76% per-ok=$0.04
+   $1.36 djangoOS/golden-applications.yml jobs=22 ok=0% per-ok=$1.36 mac=$1.36
+   $1.27 authboundry/portal.yml jobs=53 ok=96% per-ok=$0.02
+   $1.15 appport/ci.yml jobs=46 ok=93% per-ok=$0.03
+   $1.07 flow_db/rust-crate-validate.yml jobs=55 ok=93% per-ok=$0.02
+   $1.01 flow_db/architecture-conformance.yml jobs=52 ok=63% per-ok=$0.03
+   $0.73 flow_db/rust-crate-publish.yml jobs=36 ok=100% per-ok=$0.02
+
+## dup.mjs
+GitHub jobs since cutover whose verdict Boundry also produced for the same commit: 87 $19.42 {
+  'feltkit/e2e': [ 13, 1.1400000000000001 ],
+  'feltkit/test': [ 12, 1.4280000000000004 ],
+  'appboundry/build': [ 18, 2.0760000000000005 ],
+  'appboundry/portal': [ 7, 13.026 ],
+  'authboundry/portal': [ 8, 0.20400000000000001 ],
+  'authboundry/cli-smoke': [ 9, 0.16200000000000003 ],
+  'authboundry/verify': [ 9, 0.3420000000000001 ],
+  'org-agent/tests': [ 5, 0.918 ],
+  'org-agent/consistency': [ 6, 0.12 ]
+}
+same translated jobs GitHub ran where Boundry produced no verdict (PR commits, superseded): 135 $46.12
+macOS since cutover 18 $4.46 total of 4 repos $74.08
+
+## parity.mjs
+feltkit/test n 12 agree 7 GitHub median min 19.2 disagree [
+  'c99024b B:failure(failed: exit code 1) G:success',
+  '4ab145d B:failure(failed: exit code 1) G:success',
+  'c0ea212 B:failure(failed: exit code 1) G:success',
+  '7bf16de B:success(succeeded) G:failure',
+  '937ab18 B:success(succeeded) G:failure'
+]
+feltkit/e2e n 13 agree 13 GitHub median min 13.6 disagree []
+appboundry/build n 18 agree 8 GitHub median min 18.9 disagree [
+  '178c2aa B:success(succeeded) G:failure',
+  'c826752 B:success(succeeded) G:failure',
+  'fdda44d B:success(succeeded) G:failure',
+  'e545e0a B:success(succeeded) G:failure',
+  '9beb897 B:success(succeeded) G:failure',
+  '6ce2240 B:failure(failed: exit code 1) G:success',
+  '6878d02 B:success(succeeded) G:failure',
+  '3a25ead B:success(succeeded) G:failure',
+  'e0d455d B:success(succeeded) G:failure',
+  'c433cf5 B:failure(failed: exit code 1) G:success'
+]
+appboundry/portal n 7 agree 7 GitHub median min 360.3 disagree []
+authboundry/verify n 9 agree 8 GitHub median min 5.5 disagree [
+  '823ac45 B:failure(failed: infrastructure: cache volume init failed (125)) G:success'
+]
+authboundry/portal n 8 agree 7 GitHub median min 3.8 disagree [
+  '823ac45 B:failure(failed: infrastructure: cache volume init failed (125)) G:success'
+]
+org-agent/consistency n 6 agree 6 GitHub median min 2.1 disagree []
+org-agent/tests n 5 agree 5 GitHub median min 29.4 disagree []
+
+## statuses.mjs
+window 2026-12-17T16:15:50.000Z 2026-12-25T17:26:19.000Z
+runs 88 { success: 31, error: 35, failure: 21, PENDING: 1 } jobs 193 { success: 97, PENDING: 60, failure: 27, error: 9 }
+
+boundry-ci runs { success: 10, error: 3 } jobs { success: 29, PENDING: 5 }
+   boundry-ci/unit                    {"success":12,"PENDING":1} queued→final min p50 0.2 p90 27.8 max 35.1 n 12
+   boundry-ci/browser-toolchain       {"success":5,"PENDING":3} queued→final min p50 9.3 p90 25.5 max 25.5 n 5
+   boundry-ci/static                  {"success":12,"PENDING":1} queued→final min p50 2.3 p90 25.4 max 25.4 n 9
+   non-success reasons {
+  'browser-toolchain: Queued': 3,
+  'static: Queued': 1,
+  'unit: Queued': 1
+}
+
+feltkit runs { failure: 4, success: 8, PENDING: 1, error: 24 } jobs { failure: 4, success: 21, PENDING: 48, error: 1 }
+   boundry-ci/test                    {"failure":4,"success":8,"PENDING":25} queued→final min p50 34.2 p90 55 max 61.3 n 12
+   boundry-ci/e2e                     {"success":13,"PENDING":23,"error":1} queued→final min p50 11.1 p90 38.6 max 38.9 n 13
+   non-success reasons {
+  'test: failed: exit code 1': 3,
+  'test: Queued': 25,
+  'e2e: Queued': 23,
+  'test: lease expired (worker hetzner-1 lost)': 1,
+  'e2e: cancelled: cancelled': 1
+}
+
+appboundry runs { failure: 16, error: 6 } jobs { failure: 20, success: 12, PENDING: 6, error: 6 }
+   boundry-ci/portal                  {"failure":14,"PENDING":4,"error":4} queued→final min p50 35.7 p90 36.6 max 49.3 n 14
+   boundry-ci/build                   {"success":12,"PENDING":2,"error":2,"failure":6} queued→final min p50 5.7 p90 30.9 max 44.9 n 18
+   non-success reasons {
+  'portal: failed: timed out after 30m': 11,
+  'portal: Queued': 4,
+  'build: Queued': 2,
+  'build: cancelled: cancelled': 2,
+  'portal: cancelled: cancelled': 4,
+  'portal: failed: exit code 1': 2,
+  'build: failed: exit code 1': 5,
+  'portal: failed: infrastructure: cache volume init failed (125)': 1,
+  'build: failed: infrastructure: cache volume init failed (125)': 1
+}
+
+authboundry runs { success: 8, failure: 1 } jobs { success: 24, failure: 3 }
+   boundry-ci/portal                  {"success":8,"failure":1} queued→final min p50 12.6 p90 40.7 max 40.7 n 9
+   boundry-ci/cli-smoke               {"success":8,"failure":1} queued→final min p50 10.5 p90 38.6 max 38.6 n 9
+   boundry-ci/verify                  {"success":8,"failure":1} queued→final min p50 9.5 p90 37.6 max 37.6 n 9
+   non-success reasons {
+  'portal: failed: infrastructure: cache volume init failed (125)': 1,
+  'cli-smoke: failed: infrastructure: cache volume init failed (125)': 1,
+  'verify: failed: infrastructure: cache volume init failed (125)': 1
+}
+
+org-agent runs { success: 5, error: 2 } jobs { success: 11, error: 2, PENDING: 1 }
+   boundry-ci/tests                   {"success":5,"PENDING":1,"error":1} queued→final min p50 23.8 p90 52.9 max 52.9 n 5
+   boundry-ci/consistency             {"success":6,"error":1} queued→final min p50 7.9 p90 34.5 max 34.5 n 6
+   non-success reasons {
+  'consistency: cancelled: cancelled': 1,
+  'tests: Queued': 1,
+  'tests: cancelled: cancelled': 1
+}
+
+Timeline (finals)
+inferred (1 worker) wait min p50 4.9 p90 31.3 max 54.4 ; exec p50 4.8 p90 23.2
+2026-12-22 jobs 38 busy min 146 wait p50 7.2 p90 35.2 max 54.4 { success: 29, failure: 9 }
+2026-12-23 jobs 37 busy min 376 wait p50 0.9 p90 27.6 max 38.6 { success: 28, failure: 9 }
+2026-12-24 jobs 22 busy min 208 wait p50 4 p90 36.2 max 39.2 { failure: 4, success: 18 }
+2026-12-25 jobs 24 busy min 278 wait p50 6.5 p90 19.3 max 25.8 { success: 19, failure: 5 }
+
+
+## reuse.mjs
+ALL: jobs 4386, $223.00, later red 1370, cancelled 188
+TOTAL automatic identical: jobs 610, $19.47, later red 13, cancelled 10
+identical content, push after pull_request: jobs 522, $12.25, later red 13, cancelled 10
+  repo authboundry: jobs 119, $8.11, later red 0, cancelled 0
+  repo flow_db: jobs 364, $6.21, later red 2, cancelled 2
+  of which macOS: jobs 34, $6.14, later red 0, cancelled 0
+identical content, push after push: jobs 65, $6.11, later red 0, cancelled 0
+  repo feltkit: jobs 94, $3.32, later red 3, cancelled 8
+  repo appboundry: jobs 15, $1.20, later red 7, cancelled 0
+identical content, pull_request after push: jobs 23, $1.11, later red 0, cancelled 0
+identical content, schedule/manual (intentional, excluded): jobs 61, $1.00, later red 0, cancelled 0
+  repo org-agent: jobs 10, $0.46, later red 0, cancelled 0
+  repo appport: jobs 8, $0.17, later red 1, cancelled 0
+[
+  'flow_db ci.yml|Customer examples and site 43555b5',
+  'flow_db ci.yml|E2E Acceptance (durability) 9f22fa8',
+  'feltkit ci.yml|isolation 750df16',
+  'feltkit ci.yml|isolation 7bf16de',
+  'feltkit ci.yml|isolation 76ea6db',
+  'appboundry host-isolation.yml|Isolation under a compromised runtime, and the Docker conformance suites 7249f0a',
+  'appboundry host-isolation.yml|Isolation under a compromised runtime, and the Docker conformance suites 672e7fb',
+  'appboundry ci.yml|build 3a25ead',
+  'appboundry ci.yml|build 0dc2198',
+  'appboundry ci.yml|build a1e210b',
+  'appboundry ci.yml|build c826752',
+  'appboundry ci.yml|build 178c2aa',
+  'appport ci.yml|build (24) c59404e'
+]
+
+## docs-only.mjs (first, looser pass; only the d/dc/docsRed figures are used)
+{ n: 4386, cost: 223.00, d: 57, dc: 3.58, docsRed: 6 }
+d = jobs whose only change since an earlier success of the same job was in *.md or docs/; dc = their cost; docsRed = how many failed
