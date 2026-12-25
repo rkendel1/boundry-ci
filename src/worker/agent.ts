@@ -8,7 +8,7 @@ import { pipeline } from "node:stream/promises";
 import { Readable } from "node:stream";
 import { join } from "node:path";
 import { hostname } from "node:os";
-import { OciExecutor, safeJoin } from "./executor.ts";
+import { OciExecutor, envFileValue, safeJoin } from "./executor.ts";
 import type { LeaseGrant, AttemptResult } from "../control/core.ts";
 
 export interface AgentOptions {
@@ -186,38 +186,72 @@ export class WorkerAgent {
   }
 }
 
+/**
+ * Every form in which a job can print a secret: as it was injected, and line by line, because a shell's `echo` or
+ * `printf %b` turns a literal \n back into a line break. Forms under 4 characters would mangle unrelated output.
+ */
+function secretForms(v: string): string[] {
+  return [envFileValue(v), ...v.split(/\r?\n|\\r\\n|\\n/).map((l) => l.trim())].filter((s) => s.length >= 4);
+}
+
 /** Buffers output into ≤64 KiB chunks with secret masking; chunks are numbered for idempotent append. */
 export class LogStreamer {
   seq = 0;
   #buf = "";
+  #masked = 0; // leading characters of #buf already known to belong to a secret
   #pending: Promise<void> = Promise.resolve();
   readonly #send: (seq: number, data: string) => Promise<void>;
   readonly #secrets: string[];
   #timer: NodeJS.Timeout | null = null;
   constructor(send: (seq: number, data: string) => Promise<void>, secrets: string[]) {
     this.#send = send;
-    this.#secrets = secrets.filter((s) => s.length >= 4).sort((a, b) => b.length - a.length);
+    this.#secrets = [...new Set(secrets.flatMap(secretForms))];
   }
   write(text: string) {
     this.#buf += text;
-    if (this.#buf.length >= 64 * 1024) this.#drain();
-    else if (!this.#timer) this.#timer = setTimeout(() => this.#drain(), 1_000);
+    if (this.#buf.length >= 64 * 1024) this.drain();
+    else if (!this.#timer) this.#timer = setTimeout(() => this.drain(), 1_000);
   }
-  #mask(s: string) { for (const v of this.#secrets) s = s.split(v).join("***"); return s; }
-  #drain() {
+  /** Length of the longest end of the buffer that may be the start of a secret still arriving. */
+  #partial(): number {
+    let n = 0;
+    for (const s of this.#secrets) {
+      for (let k = Math.min(s.length - 1, this.#buf.length); k > n; k--) if (this.#buf.endsWith(s.slice(0, k))) { n = k; break; }
+    }
+    return n;
+  }
+  /** Take masked output off the buffer, up to `end`; overlapping secrets are masked as one. */
+  #take(end: number): string {
+    const buf = this.#buf;
+    const spans: [number, number][] = this.#masked ? [[0, this.#masked]] : [];
+    for (const s of this.#secrets) for (let i = buf.indexOf(s); i >= 0; i = buf.indexOf(s, i + 1)) spans.push([i, i + s.length]);
+    let out = "", at = 0;
+    for (const [from, to] of spans.sort((a, b) => a[0] - b[0])) {
+      if (from >= end) break;
+      if (from >= at) out += `${buf.slice(at, from)}***`;
+      at = Math.max(at, to);
+    }
+    if (at < end) out += buf.slice(at, end);
+    this.#masked = Math.max(0, Math.max(at, this.#masked) - end);
+    this.#buf = buf.slice(end);
+    return out;
+  }
+  /** Send what is buffered, keeping back a possible partial secret unless this is the end of the output. */
+  drain(final = false) {
     if (this.#timer) { clearTimeout(this.#timer); this.#timer = null; }
-    while (this.#buf.length) {
-      // Keep chunks bounded and do not split a line containing a secret across chunks where avoidable.
-      let cut = Math.min(this.#buf.length, 64 * 1024);
-      const nl = this.#buf.lastIndexOf("\n", cut - 1);
-      if (cut < this.#buf.length && nl > 0) cut = nl + 1;
-      const data = this.#mask(this.#buf.slice(0, cut));
-      this.#buf = this.#buf.slice(cut);
+    let text = this.#take(this.#buf.length - (final ? 0 : this.#partial()));
+    while (text.length) {
+      // Masked already, so chunks can be cut anywhere; prefer the end of a line.
+      let cut = Math.min(text.length, 64 * 1024);
+      const nl = text.lastIndexOf("\n", cut - 1);
+      if (cut < text.length && nl > 0) cut = nl + 1;
+      const data = text.slice(0, cut);
+      text = text.slice(cut);
       const seq = this.seq++;
       this.#pending = this.#pending.then(() => this.#send(seq, data));
     }
   }
-  async flush() { this.#drain(); await this.#pending; }
+  async flush() { this.drain(true); await this.#pending; }
 }
 
 /**

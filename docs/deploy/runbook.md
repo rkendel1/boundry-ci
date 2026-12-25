@@ -80,7 +80,7 @@ install -m 0440 -o root -g 21030 github-app.pem /etc/boundry-ci/secrets/control/
 install -m 0440 -o root -g 21030 webhook-secret /etc/boundry-ci/secrets/control/github-webhook
 ```
 
-Per-repository build secrets (only if a pipeline declares them): `/etc/boundry-ci/repo-secrets/<owner>__<repo>.env`, mode 0440, group 21030.
+Per-repository build secrets (only if a pipeline declares them): `/etc/boundry-ci/repo-secrets/<owner>__<repo>.env`, mode 0440, group 21030. One `NAME=value` per line; write a multi-line value such as a private key on one line with `\n` between its lines.
 
 ## 4. Install / upgrade (transactional)
 

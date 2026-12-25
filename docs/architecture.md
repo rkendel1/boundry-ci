@@ -20,7 +20,8 @@ No LLM anywhere. The scheduler, compiler and recovery are deterministic function
 - **FeltDB is the only authority** for events, definitions, runs, jobs, attempts, workers, leases, log chunks, artifact metadata, approvals and the status outbox. The control plane holds no state between calls; any number of control-plane restarts are safe (acceptance test 06).
 - **Workers own nothing.** A worker's lease is valid only while FeltDB says so. Results for a lease that expired are recorded on the attempt as `late_*` evidence and never change the job.
 - **GitHub is an adapter** (`ScmAdapter`). Replacing it means implementing four methods; the scheduler and executor do not change.
-- **Secrets** live on the host in 0600 per-repository files and are resolved only at lease time, only for trusted runs, only for names the pipeline declares and the repository is scoped to. They are never written to FeltDB and are masked in logs.
+- **Secrets** live on the host in 0600 per-repository files and are resolved only at lease time, only for trusted runs, only for names the pipeline declares and the repository is scoped to. They are never written to FeltDB. Logs mask the value and each of its lines (4 characters or longer), wherever output happens to be split; a job that encodes a secret (base64, hex) before printing it still reveals it.
+- **A concurrency group is a name, not an authority.** It cancels older runs only in the same repository and at the same trust level, and a fork's run only those of its own pull request.
 - **Capabilities are granted, not claimed.** A worker advertises capabilities; the effective set is the intersection with what the operator granted when creating the worker identity.
 
 ## Collections (FeltDB, namespace `boundry-ci`)

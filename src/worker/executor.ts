@@ -92,7 +92,7 @@ export class OciExecutor {
     const secretDir = mkdtempSync(join(tmpdir(), "bci-env-"));
     const envFile = join(secretDir, "env");
     const env: Record<string, string> = { ...job.env, CI: "true", BOUNDRY_CI: "true", HOME: "/tmp", ...(x.trusted ? x.secrets : {}) };
-    writeFileSync(envFile, Object.entries(env).map(([k, v]) => `${k}=${v.replace(/\n/g, "\\n")}`).join("\n") + "\n", { mode: 0o600 });
+    writeFileSync(envFile, Object.entries(env).map(([k, v]) => `${k}=${envFileValue(v)}`).join("\n") + "\n", { mode: 0o600 });
 
     const script = job.steps.map((s) => `printf '%s\\n' ${shq(`::step:: ${s.name}`)}\n${s.run}`).join("\n");
     const scriptPath = join(x.workspace, ".boundry-ci-steps.sh");
@@ -140,8 +140,9 @@ export class OciExecutor {
     const diskTimer = setInterval(async () => {
       if ((await duBytes(x.workspace)) > job.resources.diskMb * 1024 * 1024) { diskExceeded = true; kill(); }
     }, this.diskPollMs);
-    child.stdout.on("data", (d) => x.onOutput(d.toString("utf8")));
-    child.stderr.on("data", (d) => x.onOutput(d.toString("utf8")));
+    // Decoded per stream: a character split across two reads would otherwise be garbled, and a secret containing it missed.
+    child.stdout.setEncoding("utf8").on("data", (d: string) => x.onOutput(d));
+    child.stderr.setEncoding("utf8").on("data", (d: string) => x.onOutput(d));
     const exitCode: number | null = await new Promise((res) => child.on("close", (code) => res(code)));
     clearTimeout(timer); clearInterval(diskTimer);
     x.signal.removeEventListener("abort", onAbort);
@@ -155,6 +156,9 @@ export class OciExecutor {
     return { exitCode, timedOut, cancelled, diskExceeded, reason };
   }
 }
+
+/** A value as a job receives it: an env file holds one line per variable, so a newline becomes a literal \n. */
+export function envFileValue(v: string): string { return v.replace(/\n/g, "\\n"); }
 
 export function safeJoin(root: string, rel: string): string | null {
   if (isAbsolute(rel)) return null;
