@@ -368,6 +368,15 @@ test("13b secrets are masked in every form a job can print them, however the out
   assert.equal((await mask(["hunter2-long"], "line\n".repeat(50_000))).length, 250_000);
 });
 
+test("13c a control plane that stops taking logs fails the job, not the worker", async () => {
+  let calls = 0;
+  const l = new LogStreamer(async () => { calls++; throw new Error("control plane gone"); }, []);
+  l.write("x".repeat(200_000));
+  await new Promise((r) => setTimeout(r, 50)); // nobody waits for the log yet; an unhandled rejection would end the process
+  await assert.rejects(l.flush(), /control plane gone/);
+  assert.equal(calls, 1, "nothing is sent after the gap");
+});
+
 test("14 artifact digest mismatch is refused; result citing an unstored artifact fails the job", async () => {
   const cas = new ContentStore({ root: mkdtempSync(join(tmpdir(), "cas-")), minFreeBytes: 0 });
   const data = Buffer.from("hello artifact");

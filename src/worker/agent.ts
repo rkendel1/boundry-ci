@@ -249,6 +249,7 @@ export class LogStreamer {
       text = text.slice(cut);
       const seq = this.seq++;
       this.#pending = this.#pending.then(() => this.#send(seq, data));
+      this.#pending.catch(() => {}); // reported by flush(); until then an unhandled rejection would end the worker
     }
   }
   async flush() { this.drain(true); await this.#pending; }
