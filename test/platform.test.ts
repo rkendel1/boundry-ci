@@ -362,10 +362,27 @@ test("13b secrets are masked in every form a job can print them, however the out
   for (let at = 0; at <= 12; at++) assert.equal(await cuts(["wxyzab", "abQQ"], "1 wxyzabQQ 2", at), "1 *** 2", `overlapping secrets, split at ${at}`);
   assert.equal(await pieces(["wxyzab", "abQQ"], [..."1 wxyzabQQ 2 wxyz"]), "1 *** 2 wxyz", "one character at a time; an unfinished secret is sent at the end");
 
+  // Output cut off at the job's limit, wherever that is: the first part of a secret is not sent.
+  const text = "ab hunter2-long wxyzabQQ cd";
+  for (let at = 0; at <= text.length; at++) {
+    const got: string[] = []; const l = new LogStreamer(async (_s, d) => { got.push(d); }, ["hunter2-long", "wxyzab", "abQQ"]);
+    l.write(text.slice(0, at)); l.cutOff(); l.write("\nended\n"); await l.flush();
+    assert.match(got.join(""), /^[ab]{0,2}( (\*\*\*( (\*\*\*( c?d?)?)?)?)?)?\nended\n$/, `cut off at ${at}`);
+  }
+
   // Large output without a line break: nothing is lost, and memory stays bounded.
   const big = "a".repeat(200_000);
   assert.equal(await mask(["hunter2-long"], big + "hunter2-long" + big), `${big}***${big}`);
   assert.equal((await mask(["hunter2-long"], "line\n".repeat(50_000))).length, 250_000);
+});
+
+test("13c a control plane that stops taking logs fails the job, not the worker", async () => {
+  let calls = 0;
+  const l = new LogStreamer(async () => { calls++; throw new Error("control plane gone"); }, []);
+  l.write("x".repeat(200_000));
+  await new Promise((r) => setTimeout(r, 50)); // nobody waits for the log yet; an unhandled rejection would end the process
+  await assert.rejects(l.flush(), /control plane gone/);
+  assert.equal(calls, 1, "nothing is sent after the gap");
 });
 
 test("14 artifact digest mismatch is refused; result citing an unstored artifact fails the job", async () => {

@@ -8,7 +8,7 @@ import { pipeline } from "node:stream/promises";
 import { Readable } from "node:stream";
 import { join } from "node:path";
 import { hostname } from "node:os";
-import { OciExecutor, envFileValue, safeJoin } from "./executor.ts";
+import { OciExecutor, INSTANCE, envFileValue, safeJoin } from "./executor.ts";
 import type { LeaseGrant, AttemptResult } from "../control/core.ts";
 
 export interface AgentOptions {
@@ -63,6 +63,13 @@ export class WorkerAgent {
 
   /** Lease and run jobs until stop() is called; a job in progress always finishes (graceful drain). */
   async runForever(): Promise<void> {
+    // First of all, and whether or not the control plane answers: nothing of a dead worker may go on running. Then once a
+    // minute, for what could not be judged yet.
+    const reclaim = () => this.exec.reclaim(this.o.workRoot).then(
+      (r) => { if (r.containers || r.directories) this.#log("removed what a dead worker left behind", r); },
+      (e) => this.#log("could not look for what dead workers left behind", { error: String(e.message) }));
+    await reclaim();
+    const reclaimTimer = setInterval(reclaim, 60_000);
     await this.register();
     let lastRegister = Date.now();
     // A second lane serves only deployment canaries, so a deploy's health check does not wait for the job in progress.
@@ -80,6 +87,7 @@ export class WorkerAgent {
       if (!did && !this.#stopped) await sleep(this.o.pollMs ?? 2_000);
     }
     await canaryLane;
+    clearInterval(reclaimTimer);
     this.#log("worker drained");
   }
 
@@ -110,7 +118,7 @@ export class WorkerAgent {
       await this.#call("POST", `/v1/attempts/${encodeURIComponent(g.attemptId)}/logs`, { seq, data });
     }, Object.values(g.secrets));
 
-    const workspace = mkdtempSync(join(this.o.workRoot, "ws-"));
+    const workspace = mkdtempSync(join(this.o.workRoot, `ws-${INSTANCE}-`));
     let result: AttemptResult;
     try {
       logs.write(`::boundry-ci:: attempt ${g.attemptId} job ${g.job.key} image ${g.job.image} worker-revision ${process.env.BCI_REVISION ?? "unknown"}\n`);
@@ -119,8 +127,9 @@ export class WorkerAgent {
       else await run("chmod", ["-R", "a+rwX", workspace]); // internal canary: empty workspace, no source
       await this.#fetchInputs(g, workspace, logs);
       const ex = await this.exec.run({ job: g.job, workspace, repository: g.repository, trusted: g.trusted, secrets: g.secrets, onOutput: (t) => logs.write(t), signal: abort.signal });
+      if (ex.outputExceeded) logs.cutOff();
       let artifacts: AttemptResult["artifacts"] = [];
-      let outcome: AttemptResult["outcome"] = ex.cancelled ? "cancelled" : ex.exitCode === 0 ? "succeeded" : "failed";
+      let outcome: AttemptResult["outcome"] = ex.cancelled ? "cancelled" : ex.reason === null ? "succeeded" : "failed";
       let reason = ex.reason;
       if (outcome === "succeeded") {
         try { artifacts = await this.#uploadArtifacts(g, workspace, logs, false); }
@@ -212,6 +221,8 @@ export class LogStreamer {
     if (this.#buf.length >= 64 * 1024) this.drain();
     else if (!this.#timer) this.#timer = setTimeout(() => this.drain(), 1_000);
   }
+  /** The output was cut off here, perhaps inside a secret: send it without what may be the first part of one. */
+  cutOff() { this.drain(); this.#buf = ""; this.#masked = 0; }
   /** Length of the longest end of the buffer that may be the start of a secret still arriving. */
   #partial(): number {
     let n = 0;
@@ -249,6 +260,7 @@ export class LogStreamer {
       text = text.slice(cut);
       const seq = this.seq++;
       this.#pending = this.#pending.then(() => this.#send(seq, data));
+      this.#pending.catch(() => {}); // reported by flush(); until then an unhandled rejection would end the worker
     }
   }
   async flush() { this.drain(true); await this.#pending; }

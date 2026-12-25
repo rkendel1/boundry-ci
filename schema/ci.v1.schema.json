@@ -117,7 +117,8 @@
             "cpus": { "type": "number", "minimum": 0.25, "maximum": 16 },
             "memory_mb": { "type": "integer", "minimum": 64, "maximum": 65536 },
             "disk_mb": { "type": "integer", "minimum": 64, "maximum": 262144 },
-            "pids": { "type": "integer", "minimum": 16, "maximum": 32768 }
+            "pids": { "type": "integer", "minimum": 16, "maximum": 32768 },
+            "output_mb": { "type": "integer", "minimum": 1, "maximum": 64 }
           }
         },
         "timeout_minutes": { "type": "integer", "minimum": 1, "maximum": 360 },

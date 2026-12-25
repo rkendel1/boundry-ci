@@ -3,6 +3,7 @@
 | Command | Needs | Duration |
 |---|---|---|
 | `npm test` | `FELTDB_SERVER_BIN` (feltdb-server built from rkendel1/flow_db) | ~5 s |
+| `npm run test:executor` | + a container engine (`BCI_OCI_CLI`, default `docker`) and any image with `sh` (`BCI_TEST_IMAGE`, default as below) | ~20 s |
 | `npm run test:e2e` | + Docker daemon, network to github.com, `mirror.gcr.io/library/node:22-bookworm-slim` | ~1 min |
 | `npm run test:deploy` | + Docker Compose, root, images below, `appboundry/deploy/boundry/image-identity.mjs` (`BCI_IDENTITY_SCRIPT`) | ~5 min |
 
