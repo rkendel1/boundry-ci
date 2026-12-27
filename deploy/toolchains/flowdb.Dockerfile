@@ -4,6 +4,7 @@
 #   Node 26.15.0 (default) and 24.9.0 at /opt/node-24.9.0    (package tests run on both, as the GitHub matrix does)
 #   Chromium for Playwright 1.62.1 with its OS libraries      (studio-browser, proof; must match flow_db's lockfile)
 #     Playwright itself at /opt/pw, not on NODE_PATH (flow_db brings its own): the deploy smoke test launches it.
+#     The same Chromium as /usr/bin/chromium: tests that look for a system browser (GitHub runners ship Chrome) find it.
 #   pnpm 10.34.10, bun 1.5.0                                 (upgrade-lifecycle certifies npm, pnpm and bun)
 # Every download is pinned and checksum- or integrity-verified. When flow_db changes one of these pins, change it here.
 FROM mcr.microsoft.com/playwright@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27
@@ -38,7 +39,8 @@ RUN --mount=type=secret,id=build_ca,required=false \
     && pnpm --version | grep -qx "${PNPM_VERSION}" && bun --version | grep -qx "${BUN_VERSION}" \
     && npm install --prefix /opt/pw --no-audit --no-fund "playwright@${PLAYWRIGHT_VERSION}" \
     && /opt/pw/node_modules/.bin/playwright install chromium && rm -rf /root/.npm \
-    && chmod -R a+rX /opt/pw /ms-playwright "/opt/node-${NODE24_VERSION}"
+    && chmod -R a+rX /opt/pw /ms-playwright "/opt/node-${NODE24_VERSION}" \
+    && ln -s "$(ls -d /ms-playwright/chromium-*/chrome-linux*/chrome | head -1)" /usr/bin/chromium && /usr/bin/chromium --version
 RUN --mount=type=secret,id=build_ca,required=false \
     if [ -f /run/secrets/build_ca ]; then export SSL_CERT_FILE=/run/secrets/build_ca CURL_CA_BUNDLE=/run/secrets/build_ca CARGO_HTTP_CAINFO=/run/secrets/build_ca; fi; \
     set -eu; cd /tmp \

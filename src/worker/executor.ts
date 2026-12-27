@@ -191,6 +191,9 @@ export class OciExecutor {
       "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
       // exec is allowed: build/test tools legitimately run helpers from temp dirs (the workspace is executable anyway).
       "--read-only", "--tmpfs", `/tmp:rw,exec,nosuid,nodev,size=${job.resources.memoryMb}m`,
+      // /dev/shm as on an ordinary Linux host (exec allowed, like /tmp): engines mount it noexec, which breaks tests that build
+      // and load a library there (flow_db's power-loss recorder). Podman only: Docker's handling of this override is untested.
+      ...(this.cli.endsWith("podman") ? ["--tmpfs", `/dev/shm:rw,exec,nosuid,nodev,size=${job.resources.memoryMb}m`] : []),
       "--pids-limit", String(job.resources.pids + 2), // + INIT and its watcher
       // The kernel stops a single file at this size, wherever it is; /tmp may hold one as large as the memory limit.
       // One byte over the limit, so a write the kernel had to stop always measures as exceeding it (a file stopped at exactly

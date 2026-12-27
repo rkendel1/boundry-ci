@@ -222,12 +222,37 @@ the same base never land an untested combination (test).
 
 **NL-1. Intent interface.** Last. Produces a `--dry-run` plan of capability calls for approval; never executes directly.
 
-## 5. Next recommended task
+## 5. Next: getting the Boundry stack off GitHub-hosted minutes (owner decision 2026-12-27: dedicated host first,
+differences fixed before any repository switches)
 
-1. **HOST-0** (owner, one command): stops untrusted code running on a non-dedicated host, at zero coverage cost.
-2. **RED-1** (owner of appboundry): the largest single cost, and it buys no signal.
-3. **HOST-1**, then **PAR-1** (needs an operator token for whoever does it).
-4. Next code task: **FORGE-2** (`change`/`review` through the GitHub backend, in `src/forge/`).
+Order. Steps 1 to 4 are the owner's: they need the Hetzner account and SSH, which a cloud session cannot use (its
+network is HTTPS through a proxy only).
+
+1. **HOST-0.** Stop the worker on any host that also serves production (runbook §11.0). No coverage is lost while no
+   repository has switched.
+2. **Provision one dedicated CI machine** (runbook §11.1): x86-64, at least 16 vCPU, 64 GB, 1 TB NVMe. flow_db jobs take
+   4 CPU, 8 GB and up to 40 GB of workspace each; this sizing runs about four of them, or eight smaller jobs, at once.
+3. **Deploy from your machine** (runbook §11.2 to 11.4): `deploy.env` with `HOST`, `PRODUCTION_ADDRESSES` and
+   `FELTDB_IMAGE`, then `npm run deploy:hetzner -- --check`, then the deploy itself. It ships the node-browser,
+   polyglot and flowdb toolchain images. Then back up and restore the existing state, and switch DNS.
+4. **Issue a read-only token** for the comparison work: a line `<sha256> parity runs:read-all` in
+   `/etc/boundry-ci/secrets/control/operators`, then restart the control plane. Give it to a session through its
+   credential form for the CI host name. It reads every run and log and can change nothing.
+5. **PAR-1..3 on the new host.** For each repository, compare Boundry CI with GitHub on the same commits and explain or
+   fix every difference. Switch only after 20 consecutive agreeing commits.
+6. **CUT-n.** Set `BOUNDRY_CI=on` (an Actions *variable*) on authboundry, org-agent, feltkit and appboundry, in that
+   order (runbook §10). These are the jobs already gated: most of the measured spend.
+7. **flow_db (FLOW-1), the largest remaining share.** Its pipeline is on its branch `claude/eloquent-allen-kbwlfe`. Before
+   its jobs can be gated, `attest` (which `release.yml` relies on) must accept Boundry CI's results; that is FLOW-2.
+8. **appport (APPPORT-1).** No pipeline yet; a small share of the spend.
+
+Stays on GitHub after all of the above, with the reason:
+- jobs that build containers (CONT-1), including flow_db `build-container`;
+- macOS jobs (MAC-1; Apple's licence requires Apple hardware);
+- publish, release and deploy workflows (REL-1).
+
+These are rare (dispatch or release events), except authboundry's darwin smoke tests, which run on every push to
+`main`. Cost backstop at any time: Settings → Billing → Budgets → Actions $0 with "stop usage".
 
 ## 6. Reproduce the measurements
 
