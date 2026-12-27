@@ -1,6 +1,8 @@
 # Boundry CLI and Git-native development: inventory and design (2026-12-27)
 
-Status: **design + backlog only. No CLI command described here as "proposed" exists yet.** The inventory facts are
+Status: **option A chosen by the owner (2026-12-27).** Implemented so far: `boundry auth` and `boundry ci` (backlog
+CLI-1, `bin/boundry.ts`, `src/cli/`), tested against a real control plane and FeltDB (`test/cli.test.ts`). Every other
+noun in §3.2 is a proposal. The inventory facts are
 verified with file:line evidence; the design is a proposal for the owner to accept or change. Backlog: `docs/backlog.md`
 (`CLI-*`, `FORGE-*`).
 
@@ -122,9 +124,11 @@ merge plan whose members merge only when all are mergeable (FORGE-6).
 
 - `--json` on every command (appboundry contract). `--jsonl` for streams (`ci job logs --follow`, `audit list`).
 - Exit codes: `0` done, `1` failed (the operation ran and the answer is "no", e.g. checks failed), `2` pending,
-  `3` needs approval/input, `4` not authorised, `5` conflict/precondition failed, `64` usage, `69` service unavailable.
+  `3` needs approval/input, `4` not authorised, `5` conflict/precondition failed, `6` not found, `64` usage,
+  `69` service unavailable. (Implemented: `src/cli/main.ts` `EXIT`.)
   `boundry-ci`'s existing `2` = usage is kept only inside `boundry-ci` itself.
-- No credential is ever accepted in argv. Tokens: keychain (`auth login`), `BOUNDRY_TOKEN` env, or `--token-stdin`.
+- No credential is ever accepted in argv (`--token` is rejected with exit 64). Tokens: OS credential store
+  (`auth login --token-stdin`), or `BOUNDRY_CI_TOKEN`. Login reads stdin only, never a typed prompt (a terminal echoes).
 - Every prompt has a flag; `--yes` answers confirmations; with no TTY and no flag, exit `3` with the question in JSON.
 - `boundry capability list --json` and `boundry --version --json` give agents the catalogue and contract versions.
   The same catalogue generates `boundry completion bash|zsh|fish`, the help text and the MCP tool list.

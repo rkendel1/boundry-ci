@@ -3,6 +3,7 @@
 //   POST /v1/worker/register|lease                worker bearer token
 //   POST /v1/attempts/:id/start|heartbeat|logs|complete
 //   PUT  /v1/artifacts/sha256/:hex                worker bearer token, content-addressed upload
+//   GET  /v1/whoami  /v1/runs?repository=&sha=&state=&limit=                         operator bearer token
 //   GET  /v1/runs/:id  /v1/runs/:id/jobs  /v1/attempts/:id/log
 //   POST /v1/runs/:id/cancel  /v1/jobs/:id/approve  /v1/dispatch    operator bearer token
 //   GET  /healthz  /readyz
@@ -194,6 +195,27 @@ export function createControlServer(o: HttpOptions): Server {
         if (!cas.has(inp.digest)) throw new HttpError(404, "input bytes missing from the artifact store");
         res.writeHead(200, { "content-type": "application/octet-stream", "content-length": inp.size, "x-sha256": inp.digest });
         return void cas.open(inp.digest).pipe(res);
+      }
+      if (req.method === "GET" && p === "/v1/whoami") { const c = caller(req); return send(res, 200, { who: c.who, scopes: c.scopes }); }
+      if (req.method === "GET" && p === "/v1/runs") {
+        const who = operator(req, "runs:read");
+        const where: { field: string; eq: string }[] = [];
+        for (const f of ["repository", "sha", "state"]) {
+          const v = url.searchParams.get(f);
+          if (v !== null) {
+            if (!/^[A-Za-z0-9._\/-]{1,200}$/.test(v)) throw new HttpError(400, `invalid ${f}`);
+            where.push({ field: f, eq: v });
+          }
+        }
+        // Like every other read: a token without admin sees only the runs it submitted.
+        if (!isAdmin(req)) where.push({ field: "actor", eq: who });
+        const limit = Number(url.searchParams.get("limit") ?? 20);
+        if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new HttpError(400, "limit must be 1..200");
+        const runs = await cp.store.query<RunRec>(C.runs, where, { limit, orderBy: [{ field: "createdAt", direction: "desc" }] });
+        return send(res, 200, runs.map((r) => ({
+          id: r.id, repository: r.repository, ref: r.ref, sha: r.sha, kind: r.kind, trusted: r.trusted, state: r.state,
+          createdAt: r.createdAt, finishedAt: r.finishedAt, reason: r.reason,
+        })));
       }
       mm = m(/^\/v1\/runs\/([^/]+)\/evidence$/);
       if (req.method === "GET" && mm) { await ownRun(req, mm[1], "runs:read"); return send(res, 200, await cp.evidence(mm[1])); }

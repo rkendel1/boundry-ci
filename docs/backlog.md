@@ -148,13 +148,23 @@ entry from `BLOCKED_CAPABILITIES` only then. Enforcement exists (compile + worke
 
 ### Boundry CLI and Git-native development (`docs/cli/design.md`)
 
-**FORGE-0. Owner decision: option A (Boundry contracts, GitHub backend) or B (Boundry hosts Git).** Blocks FORGE-2..6.
+**FORGE-0. Done 2026-12-27: option A** (Boundry capability contracts; GitHub is the first backend; Git storage stays
+independent).
 
-**CLI-1. `boundry ci` against the live boundry-ci API.** No dependency; the API exists and has no CLI client.
-`ci run list/show/cancel/rerun`, `ci job show/logs [--follow]`, `ci artifact list/get`, `ci pipeline check` (local
-compile). Auth: operator/agent token from keychain or `BOUNDRY_TOKEN`, never argv. Exit codes and `--json` per design
-§3.4. *Accept:* executed against a real control plane (test harness + the live one, read-only): an agent can find a
-failed job, print its log, download its artefact, and report commit id and failing step with no human help.
+**CLI-1. `boundry ci` against the boundry-ci API. Implemented, tested; not yet run against the live control plane.**
+`boundry auth login|status|logout`, `boundry ci run list|show|wait|cancel|rerun`, `ci job logs [--follow]`,
+`ci artifact list|get`, `ci pipeline check` (`bin/boundry.ts`, `src/cli/`). Server additions: `GET /v1/runs`
+(filters; non-admin tokens see only their own runs) and `GET /v1/whoami`. Failing-step derivation is shared code
+(`src/ci/failure.ts`) for every interface. `test/cli.test.ts` (9 tests, real control plane + FeltDB) proves the
+acceptance path: an agent lists failed runs, gets commit, failing step and log tail, follows a live log, downloads an
+artefact whose sha256 and size are verified before the file appears (a tampered download is rejected and leaves no
+file), and the server's scopes decide what it may do (read-only token cannot cancel; non-admin sees only its runs;
+an untrusted run cannot be re-run through trusted dispatch; a re-run that creates no run exits 1 and says why).
+*Remaining to verify:* the same commands against the live control plane with a `runs:read`, `artifacts:read` token
+(owner issues it), once that deployment runs a revision with `GET /v1/runs`.
+
+**CLI-SHARED. One credential-store module.** `src/cli/credentials.ts` ports appboundry's `credential-store.ts` (same
+semantics, service `boundry-cli`). When the CLIs share a package, both use one copy.
 
 **CLI-2. Capability catalogue + completion + `--version --json`.** Depends on CLI-1. The catalogue generates help,
 completion and an MCP tool list. *Accept:* `boundry capability list --json` validates against a published schema;
@@ -189,7 +199,7 @@ the same base never land an untested combination (test).
 1. **HOST-0** (owner, one command): stops untrusted code running on a non-dedicated host, at zero coverage cost.
 2. **RED-1** (owner of appboundry): the largest single cost, and it buys no signal.
 3. **HOST-1**, then **PAR-1** (needs an operator token for whoever does it).
-4. In code, with no external dependency: **CLI-1**.
+4. In code, with no external dependency: **AUTHZ-1** (boundry-ci accepts authboundry agent credentials), then **CLI-2**.
 
 ## 6. Reproduce the measurements
 

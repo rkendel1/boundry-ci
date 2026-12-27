@@ -28,6 +28,16 @@ node bin/boundry-ci.ts compile .boundry/ci.yaml kind=push ref=refs/heads/main
 FELTDB_SERVER_BIN=/path/to/feltdb-server npm test
 ```
 
+Developer CLI (`docs/cli/design.md`): the token comes from stdin or `BOUNDRY_CI_TOKEN`, never an argument.
+
+```bash
+node bin/boundry.ts auth login --url https://ci.example.com --token-stdin < token.txt
+```
+
+```bash
+node bin/boundry.ts ci run list --repo owner/name --state failed --json
+```
+
 Slower suites (`test:e2e`, `test:deploy`) are described in [`test/README.md`](test/README.md).
 
 Configuration is `BCI_*` environment variables (see `bin/boundry-ci.ts`); secrets are read only from files that are neither group-writable nor world-accessible (0600, or 0440 owned root:<service group>).
