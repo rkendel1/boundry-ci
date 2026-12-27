@@ -104,6 +104,14 @@
         "image": { "type": "string", "minLength": 1 },
         "requires": { "type": "array", "items": { "$ref": "#/definitions/capability" }, "uniqueItems": true, "minItems": 1 },
         "needs": { "type": "array", "items": { "$ref": "#/definitions/identifier" }, "uniqueItems": true },
+        "inputs": {
+          "description": "Artifacts of jobs in `needs`, downloaded into boundry-in/<artifact> and verified by sha256 before the steps run.",
+          "type": "array", "uniqueItems": true,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["job", "artifact"],
+            "properties": { "job": { "$ref": "#/definitions/identifier" }, "artifact": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,100}$" } }
+          }
+        },
         "when": { "$ref": "#/definitions/when" },
         "matrix": {
           "type": "object", "maxProperties": 4,

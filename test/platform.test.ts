@@ -515,3 +515,29 @@ test("a blocked capability cannot be granted to a worker, new or existing", asyn
   await assert.rejects(cp.ensureWorker(w.id, [blocked]), /is blocked/);
   assert.deepEqual((await cp.store.get<WorkerRec>(C.workers, w.id))!.allowedCapabilities, ["linux-small"], "grants unchanged");
 });
+
+test("a .boundry/ci.yaml job receives a needed job's artifact as a verified input", async () => {
+  const { cp, scm } = makeCp(db);
+  const { repo, s } = await newRepo(scm, `version: 1
+on: { push: {} }
+jobs:
+  build: { image: alpine, steps: [{ run: make }], artifacts: [{ name: pkg.tar, path: pkg.tar }] }
+  test: { image: alpine, needs: [build], inputs: [{ job: build, artifact: pkg.tar }], steps: [{ run: "tar -tf boundry-in/pkg.tar" }] }
+`);
+  const { runId } = await cp.intake(push(repo, s));
+  const cas = new ContentStore({ root: mkdtempSync(join(tmpdir(), "cas-")), minFreeBytes: 0 });
+  const bytes = Buffer.from("package bytes");
+  const digest = sha256Hex(bytes);
+  await cas.put(Readable.from([bytes]), digest);
+  await cp.store.transact(`artifact:${digest}`, [{ collection: C.artifacts, id: `sha256-${digest}`, requireAbsent: true, value: { size: bytes.length, storedAt: 1, firstUploader: "t" } }]);
+  const w = await worker(cp);
+  const g1 = (await cp.lease(w))!;
+  assert.equal(g1.job.key, "build");
+  assert.deepEqual(g1.inputs, []);
+  await cp.start(w.id, g1.attemptId, g1.leaseId);
+  await cp.complete(w.id, g1.attemptId, g1.leaseId, { outcome: "succeeded", exitCode: 0, artifacts: [{ name: "pkg.tar", digest, size: bytes.length }] });
+  const g2 = (await cp.lease(w))!;
+  assert.equal(g2.job.key, "test");
+  assert.deepEqual(g2.inputs, [{ name: "pkg.tar", digest, size: bytes.length, fromJob: "build", fromAttempt: g1.attemptId }]);
+  assert.equal((await jobs(cp, runId!)).test.state, "leased");
+});
