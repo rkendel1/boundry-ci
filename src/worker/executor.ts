@@ -29,7 +29,10 @@ export interface ExecutorOptions {
   cli?: string; jobUid?: string; cacheSchema?: string; diskPollMs?: number;
   /** Output allowed to a job that does not declare `resources.output_mb`. */
   outputMb?: number;
-  /** Operator setting: CA bundle of the worker's egress proxy, mounted read-only for `network: egress` jobs only. */
+  /**
+   * Operator setting: CA bundle for `network: egress` jobs behind a TLS-intercepting proxy, mounted read-only. It becomes
+   * SSL_CERT_FILE too, replacing the system store, so it must be a complete bundle (public roots plus the proxy's CA).
+   */
   egressCaFile?: string;
   /**
    * Operator setting: the HTTP(S) proxy `network: egress` jobs must use, for workers whose only route out is a proxy.
@@ -53,7 +56,7 @@ const ENGINE_MS = 60_000; // an engine that does not answer must not stop the wo
 const INIT = `exec 3<&0 </dev/null
 (read -r x; kill -9 -1) <&3 &
 exec 3<&-
-sh /workspace/.boundry-ci-steps.sh
+sh /boundry-ci/steps.sh
 exit $?`;
 
 export class OciExecutor {
@@ -172,8 +175,9 @@ export class OciExecutor {
     writeFileSync(envFile, Object.entries(env).map(([k, v]) => `${k}=${envFileValue(v)}`).join("\n") + "\n", { mode: 0o600 });
 
     const script = job.steps.map((s) => `printf '%s\\n' ${shq(`::step:: ${s.name}`)}\n${s.run}`).join("\n");
-    const scriptPath = join(x.workspace, ".boundry-ci-steps.sh");
-    writeFileSync(scriptPath, `set -eu\n${script}\n`, { mode: 0o755 });
+    // Outside the checkout: tools that inspect the repository tree must see only the repository. Mounted read-only.
+    const scriptPath = join(secretDir, "steps.sh");
+    writeFileSync(scriptPath, `set -eu\n${script}\n`, { mode: 0o644 });
     chmodSync(x.workspace, 0o777);
     // The job must OWN its workspace (tools such as npm chmod files they install or link).
     await this.#own(x.workspace);
@@ -189,18 +193,23 @@ export class OciExecutor {
       "--read-only", "--tmpfs", `/tmp:rw,exec,nosuid,nodev,size=${job.resources.memoryMb}m`,
       "--pids-limit", String(job.resources.pids + 2), // + INIT and its watcher
       // The kernel stops a single file at this size, wherever it is; /tmp may hold one as large as the memory limit.
-      "--ulimit", `fsize=${Math.max(job.resources.diskMb, job.resources.memoryMb) * MIB}`,
+      // One byte over the limit, so a write the kernel had to stop always measures as exceeding it (a file stopped at exactly
+      // the limit would not, and the job would pass with a truncated file).
+      "--ulimit", `fsize=${Math.max(job.resources.diskMb, job.resources.memoryMb) * MIB + 1}`,
       "--memory", `${job.resources.memoryMb}m`, "--memory-swap", `${job.resources.memoryMb}m`,
       "--cpus", String(job.resources.cpus),
       "--network", job.network === "egress" ? "bridge" : "none",
       "--env-file", envFile,
       "-v", `${x.workspace}:/workspace:rw`, "-w", "/workspace",
+      "-v", `${scriptPath}:/boundry-ci/steps.sh:ro`,
       "--label", "com.boundry.owner=boundry-ci",
       "--label", `${WORKER_LABEL}=${INSTANCE}`,
       "--label", `${ENDS_LABEL}=${Math.ceil((Date.now() + job.timeoutMinutes * 60_000 + ENDS_GRACE_MS) / 1000)}`,
     ];
     if (job.network === "egress" && this.egressCaFile) {
-      args.push("-v", `${this.egressCaFile}:/etc/boundry-ci/egress-ca.crt:ro`, "-e", "NODE_EXTRA_CA_CERTS=/etc/boundry-ci/egress-ca.crt", "-e", "PIP_CERT=/etc/boundry-ci/egress-ca.crt", "-e", "CARGO_HTTP_CAINFO=/etc/boundry-ci/egress-ca.crt");
+      args.push("-v", `${this.egressCaFile}:/etc/boundry-ci/egress-ca.crt:ro`, "-e", "NODE_EXTRA_CA_CERTS=/etc/boundry-ci/egress-ca.crt", "-e", "PIP_CERT=/etc/boundry-ci/egress-ca.crt", "-e", "CARGO_HTTP_CAINFO=/etc/boundry-ci/egress-ca.crt",
+        // Tools that only read the system trust store (rustls-native-certs, OpenSSL, curl): the file must be a full bundle.
+        "-e", "SSL_CERT_FILE=/etc/boundry-ci/egress-ca.crt");
     }
     if (job.network === "egress" && this.egressProxy) {
       for (const k of ["HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"]) args.push("-e", `${k}=${this.egressProxy}`);

@@ -284,7 +284,7 @@ export async function checkout(g: Pick<LeaseGrant, "sha"> & { checkout: NonNulla
   for (const f of readdirSync(dir)) if (!keep.has(f)) rmSync(join(dir, f), { recursive: true, force: true });
   writeFileSync(join(dir, "config"), "[core]\n\trepositoryformatversion = 0\n\tbare = false\n");
   mkdirSync(join(dir, "info"));
-  writeFileSync(join(dir, "info", "exclude"), "/.boundry-ci-steps.sh\n/boundry-in/\n"); // ours, not changes to the source
+  writeFileSync(join(dir, "info", "exclude"), "/boundry-in/\n"); // inputs: ours, not changes to the source
   await run("chmod", ["-R", "a+rwX", ws]);
 }
 

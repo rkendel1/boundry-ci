@@ -20,8 +20,8 @@ ARG PNPM_VERSION=10.34.10
 ARG BUN_VERSION=1.5.0
 ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     PATH=/usr/local/cargo/bin:/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
-RUN apt-get update -q && apt-get install -y -q --no-install-recommends build-essential pkg-config patch \
-    && rm -rf /var/lib/apt/lists/* && cc --version | head -1
+RUN apt-get update -q && apt-get install -y -q --no-install-recommends build-essential pkg-config patch jq \
+    && rm -rf /var/lib/apt/lists/* && cc --version | head -1 && jq --version
 RUN --mount=type=secret,id=build_ca,required=false \
     if [ -f /run/secrets/build_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/build_ca SSL_CERT_FILE=/run/secrets/build_ca CURL_CA_BUNDLE=/run/secrets/build_ca; fi; \
     set -eu; cd /tmp \

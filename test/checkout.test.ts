@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -34,7 +34,7 @@ test("a job's checkout names its commit, is clean, and carries no credential or 
     const ws = mkdtempSync(join(tmpdir(), "bci-ws-"));
     await checkout({ sha, checkout: { url, header: token } }, ws);
     assert.ok(sent, "the credential was used for the fetch");
-    writeFileSync(join(ws, ".boundry-ci-steps.sh"), "x");
+    mkdirSync(join(ws, "boundry-in")); writeFileSync(join(ws, "boundry-in", "input.tar"), "x");
     assert.equal(git(ws, "rev-parse", "HEAD"), sha);
     assert.equal(git(ws, "status", "--porcelain"), "");
     assert.equal(git(ws, "log", "--format=%s"), "two", "only the one commit");
