@@ -135,7 +135,7 @@ async function worker() {
     controlUrl: env("BCI_CONTROL_URL"), token: secretFile("BCI_WORKER_TOKEN_FILE"),
     capabilities: env("BCI_CAPABILITIES", "linux-small").split(",").map((s) => s.trim()).filter(Boolean),
     workRoot: env("BCI_WORK_ROOT"),
-    executor: new OciExecutor({ cli: env("BCI_OCI_CLI", "docker"), egressCaFile: process.env.BCI_EGRESS_CA_FILE }),
+    executor: new OciExecutor({ cli: env("BCI_OCI_CLI", "docker"), egressCaFile: process.env.BCI_EGRESS_CA_FILE, egressProxy: process.env.BCI_EGRESS_PROXY || undefined }),
     log,
   });
   for (const sig of ["SIGTERM", "SIGINT"]) process.on(sig, () => { log("draining"); agent.stop(); });

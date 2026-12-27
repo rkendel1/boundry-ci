@@ -116,7 +116,8 @@ tag="boundry-ci:$rev"
 # The toolchain images pipelines name (.boundry/ci.yaml `image:`), as "<image>=<Dockerfile>". Each image carries a label
 # recording the Dockerfile it was built from, so an unchanged one is not shipped again.
 toolchains="boundry-toolchain/node-browser:1.63.0=deploy/toolchains/node-browser.Dockerfile
-boundry-toolchain/polyglot:1=deploy/toolchains/polyglot.Dockerfile"
+boundry-toolchain/polyglot:1=deploy/toolchains/polyglot.Dockerfile
+boundry-toolchain/flowdb:1=deploy/toolchains/flowdb.Dockerfile"
 # shellcheck disable=SC2034  # read indirectly when writing vars
 TOOLCHAIN_IMAGES=$(printf '%s\n' "$toolchains" | sed 's/=.*//' | tr '\n' ' ')
 id="$(date -u +%Y%m%dT%H%M%SZ)-${rev:0:12}"

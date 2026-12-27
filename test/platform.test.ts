@@ -541,3 +541,10 @@ jobs:
   assert.deepEqual(g2.inputs, [{ name: "pkg.tar", digest, size: bytes.length, fromJob: "build", fromAttempt: g1.attemptId }]);
   assert.equal((await jobs(cp, runId!)).test.state, "leased");
 });
+
+test("egress proxy: a URL without credentials only", () => {
+  assert.equal(new OciExecutor({ egressProxy: "http://10.88.0.1:3128" }).egressProxy, "http://10.88.0.1:3128");
+  assert.throws(() => new OciExecutor({ egressProxy: "http://user:pw@proxy:3128" }), /must not carry credentials/);
+  assert.throws(() => new OciExecutor({ egressProxy: "socks5://proxy:1080" }), /http/);
+  assert.throws(() => new OciExecutor({ egressProxy: "not a url" }), /must be a URL/);
+});

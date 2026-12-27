@@ -31,6 +31,11 @@ export interface ExecutorOptions {
   outputMb?: number;
   /** Operator setting: CA bundle of the worker's egress proxy, mounted read-only for `network: egress` jobs only. */
   egressCaFile?: string;
+  /**
+   * Operator setting: the HTTP(S) proxy `network: egress` jobs must use, for workers whose only route out is a proxy.
+   * Jobs can read it, so it must not carry credentials (refused).
+   */
+  egressProxy?: string;
 }
 
 const MIB = 1024 * 1024;
@@ -58,8 +63,16 @@ export class OciExecutor {
   readonly diskPollMs: number;
   readonly outputMb: number;
   readonly egressCaFile: string | undefined;
+  readonly egressProxy: string | undefined;
   constructor(o: ExecutorOptions = {}) {
     this.egressCaFile = o.egressCaFile;
+    if (o.egressProxy) {
+      let u: URL;
+      try { u = new URL(o.egressProxy); } catch { throw new Error("egress proxy must be a URL such as http://10.88.0.1:3128"); }
+      if (!/^https?:$/.test(u.protocol)) throw new Error("egress proxy must be http:// or https://");
+      if (u.username || u.password) throw new Error("egress proxy must not carry credentials: jobs can read it");
+    }
+    this.egressProxy = o.egressProxy;
     this.cli = o.cli ?? "docker";
     this.jobUid = o.jobUid ?? "65534:65534";
     this.cacheSchema = o.cacheSchema ?? "1";
@@ -98,21 +111,23 @@ export class OciExecutor {
     if (norm !== expected) throw new Error(`image ${image} is ${id ? norm.slice(0, 19) : "absent"}, pinned ${expected.slice(0, 19)}`);
   }
 
+  /** Rootless Podman: files of the job's uid are only reachable inside the user's namespace (`podman unshare`). Rootful Podman refuses `unshare`. */
+  get #rootless(): boolean { return this.cli.endsWith("podman") && process.getuid?.() !== 0; }
   /** Give the workspace to the job uid: chown under a rootful engine, `podman unshare chown` under rootless Podman. */
   async #own(dir: string): Promise<void> {
-    const args = this.cli.endsWith("podman") ? [this.cli, "unshare", "chown", "-R", this.jobUid, dir] : ["chown", "-R", this.jobUid, dir];
+    const args = this.#rootless ? [this.cli, "unshare", "chown", "-R", this.jobUid, dir] : ["chown", "-R", this.jobUid, dir];
     await new Promise<void>((res, rej) => spawn(args[0], args.slice(1), { stdio: "ignore" }).on("close", (c) => (c === 0 ? res() : rej(new Error(`could not hand the workspace to the job user (${args[0]} exit ${c})`)))));
   }
 
   /** Remove a workspace the job owned (rootless: files belong to a subordinate uid, so remove inside the user namespace). */
   async cleanup(dir: string): Promise<void> {
-    if (this.cli.endsWith("podman")) await new Promise<void>((res) => spawn(this.cli, ["unshare", "rm", "-rf", dir], { stdio: "ignore" }).on("close", () => res()));
+    if (this.#rootless) await new Promise<void>((res) => spawn(this.cli, ["unshare", "rm", "-rf", dir], { stdio: "ignore" }).on("close", () => res()));
     rmSync(dir, { recursive: true, force: true });
   }
 
   /** Apparent size of a directory in bytes; NaN if it cannot be measured. Rootless: a job can close its directories to us, not to its own user namespace. */
   #sizeOf(dir: string): Promise<number> {
-    const args = this.cli.endsWith("podman") ? [this.cli, "unshare", "du", "-sb", dir] : ["du", "-sb", dir];
+    const args = this.#rootless ? [this.cli, "unshare", "du", "-sb", dir] : ["du", "-sb", dir];
     return output(args).then((r) => parseInt(r.out, 10), () => NaN);
   }
 
@@ -186,6 +201,10 @@ export class OciExecutor {
     ];
     if (job.network === "egress" && this.egressCaFile) {
       args.push("-v", `${this.egressCaFile}:/etc/boundry-ci/egress-ca.crt:ro`, "-e", "NODE_EXTRA_CA_CERTS=/etc/boundry-ci/egress-ca.crt", "-e", "PIP_CERT=/etc/boundry-ci/egress-ca.crt", "-e", "CARGO_HTTP_CAINFO=/etc/boundry-ci/egress-ca.crt");
+    }
+    if (job.network === "egress" && this.egressProxy) {
+      for (const k of ["HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"]) args.push("-e", `${k}=${this.egressProxy}`);
+      args.push("-e", "NO_PROXY=localhost,127.0.0.1,::1", "-e", "no_proxy=localhost,127.0.0.1,::1");
     }
     // Release/deploy jobs never mount caches: their inputs must come from verified artifacts only.
     if (!job.permissions.release && !job.permissions.deploy) {
