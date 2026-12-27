@@ -1,0 +1,8 @@
+ok 1 - real authority: ci.run.read allows reads; ci.run.cancel outside the credential's scopes is denied with a decision_id
+ok 2 - real authority: whoami introspects the credential
+ok 3 - real authority: an allowed cancel stores the decision_id with the run
+ok 4 - real authority: a revoked credential is refused on the next request
+# tests 4
+# pass 4
+# fail 0
+# skipped 0
