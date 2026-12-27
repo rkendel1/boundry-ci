@@ -199,8 +199,11 @@ credential is refused on the next request.
 then repeat the four checks there. The authority tests need authboundry's npm dependencies installed (`npm ci`): its
 production runtime's FeltDB bridge requires `@feltdb/core`, and without it authboundry's own real-service tests fail too.
 
-**FORGE-1. Capability service placement + audit record.** Depends on FORGE-0. Decide with evidence where `change.*`,
-`review.*`, `policy.*` run; one audit record per invocation regardless of interface.
+**FORGE-1. Decided 2026-12-27: inside the Boundry CI control plane**, as its own module (`src/forge/`, not yet
+created) behind a forge adapter like `ScmAdapter`, so it can move out later. Reuses what the control plane already
+has: the GitHub App, FeltDB, `authorize()` with AuthBoundry decisions and their recorded `decision_id`s. Needs the
+owner to widen the GitHub App's permissions (pull requests read/write, contents read) when FORGE-2 starts. One audit
+record per invocation regardless of interface (CLI, MCP, HTTP).
 
 **FORGE-2. `change`/`review` through the GitHub backend.** create, show, diff, log, checks, review request/approve/
 request-changes/comment. *Accept:* full cycle on a test repository via CLI and via HTTP produce identical audit records.
@@ -224,7 +227,7 @@ the same base never land an untested combination (test).
 1. **HOST-0** (owner, one command): stops untrusted code running on a non-dedicated host, at zero coverage cost.
 2. **RED-1** (owner of appboundry): the largest single cost, and it buys no signal.
 3. **HOST-1**, then **PAR-1** (needs an operator token for whoever does it).
-4. Owner decision for the next code task: **FORGE-1** (where `change.*`/`review.*` run) before FORGE-2..4.
+4. Next code task: **FORGE-2** (`change`/`review` through the GitHub backend, in `src/forge/`).
 
 ## 6. Reproduce the measurements
 
