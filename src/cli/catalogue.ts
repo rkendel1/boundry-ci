@@ -74,7 +74,8 @@ export const COMMANDS: Command[] = [
   { path: "ci pipeline check", summary: "validate and compile a .boundry/ci.yaml locally (no network)", example: "boundry ci pipeline check .boundry/ci.yaml --json",
     args: [{ name: "FILE", summary: "pipeline file (default .boundry/ci.yaml)", required: false, complete: "file" }], flags: [
       { name: "kind", summary: "event to compile for (default push)", value: { placeholder: "KIND", type: "string", values: EVENT_KINDS } },
-      { name: "ref", summary: "ref to compile for (default refs/heads/main)", value: { placeholder: "REF", type: "string" } }],
+      { name: "ref", summary: "ref to compile for (default refs/heads/main)", value: { placeholder: "REF", type: "string" } },
+      { name: "base", summary: "for --kind pull_request: the branch it targets (default main)", value: { placeholder: "BRANCH", type: "string" } }],
     effect: "local", capability: null, mcp: true },
   { path: "capability list", summary: "this catalogue: every command, its arguments, flags, effect and required capability", example: "boundry capability list --json",
     args: [], flags: [], effect: "local", capability: null, mcp: false },

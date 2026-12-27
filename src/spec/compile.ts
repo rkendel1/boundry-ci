@@ -170,6 +170,17 @@ export function compile(source: string, ctx: CompileContext): CompileResult {
       if (!requires.includes("deploy")) problems.push(`jobs.${id}: permissions.deploy requires capability 'deploy'`);
       if (!/@sha256:[0-9a-f]{64}$/.test(job.image ?? "")) problems.push(`jobs.${id}: deploy jobs must pin image by @sha256 digest`);
     }
+    // Inputs: an artifact of a job this one needs, from a job with one expansion, named once.
+    const names = new Set<string>();
+    for (const inp of (job.inputs ?? []) as { job: string; artifact: string }[]) {
+      const where = `jobs.${id}.inputs: ${inp.job}/${inp.artifact}`;
+      if (!(job.needs ?? []).includes(inp.job)) problems.push(`${where}: '${inp.job}' must be in needs`);
+      const producer = resolved.get(inp.job);
+      if (producer && !(producer.artifacts ?? []).some((a: any) => a.name === inp.artifact)) problems.push(`${where}: '${inp.job}' declares no artifact '${inp.artifact}'`);
+      if (producer && Object.keys(producer.matrix ?? {}).length) problems.push(`${where}: '${inp.job}' is a matrix job; its artifact would be ambiguous`);
+      if (names.has(inp.artifact)) problems.push(`${where}: two inputs named '${inp.artifact}'`);
+      names.add(inp.artifact);
+    }
     if ((requires.includes("release") || requires.includes("deploy")) && !(job.permissions?.release || job.permissions?.deploy)) {
       problems.push(`jobs.${id}: capability release/deploy requires the matching explicit permission`);
     }
@@ -233,6 +244,7 @@ function toPlanJob(id: string, job: any, matrix: Record<string, any>): PlanJob {
     image: expandMatrixVars(job.image, matrix),
     requires: [...(job.requires ?? DEFAULTS.requires)].sort(),
     needs: [...(job.needs ?? [])],
+    ...(job.inputs?.length ? { inputs: [...job.inputs].map((i: any) => ({ job: i.job, artifact: i.artifact })).sort((a: any, b: any) => (a.artifact < b.artifact ? -1 : 1)) } : {}),
     network: job.network ?? DEFAULTS.network,
     resources: { cpus: res.cpus, memoryMb: res.memory_mb, diskMb: res.disk_mb, pids: res.pids, ...(res.output_mb ? { outputMb: res.output_mb } : {}) },
     timeoutMinutes: job.timeout_minutes ?? DEFAULTS.timeout_minutes,

@@ -135,3 +135,26 @@ jobs:
   assert.throws(() => compile(spec, ctx()), (e: unknown) =>
     e instanceof SpecError && /experimental-linux-arm64-xcode' is blocked: the Xcode and Apple SDKs Agreement/.test(String((e as Error).message) + JSON.stringify((e as any).problems ?? "")));
 });
+
+test("inputs: an artifact of a needed job, checked at compile time, emitted only when used", () => {
+  const spec = (consumer: string, producerExtra = "") => `version: 1
+on: { push: {} }
+jobs:
+  build:
+    image: alpine${producerExtra}
+    steps: [{ run: make }]
+    artifacts: [{ name: pkg.tar, path: out/pkg.tar }]
+  test:
+    image: alpine
+${consumer}
+    steps: [{ run: "tar -xf boundry-in/pkg.tar" }]
+`;
+  const ok = compile(spec("    needs: [build]\n    inputs: [{ job: build, artifact: pkg.tar }]"), ctx());
+  const t = ok.plan.jobs.find((j) => j.key === "test")!;
+  assert.deepEqual(t.inputs, [{ job: "build", artifact: "pkg.tar" }]);
+  assert.equal("inputs" in ok.plan.jobs.find((j) => j.key === "build")!, false, "absent unless used: old plans keep their digest");
+  const bad = (consumer: string, extra = "") => { try { compile(spec(consumer, extra), ctx()); return ""; } catch (e) { return String((e as SpecError).problems ?? e); } };
+  assert.match(bad("    inputs: [{ job: build, artifact: pkg.tar }]"), /must be in needs/);
+  assert.match(bad("    needs: [build]\n    inputs: [{ job: build, artifact: nope.tar }]"), /declares no artifact 'nope\.tar'/);
+  assert.match(bad("    needs: [build]\n    inputs: [{ job: build, artifact: pkg.tar }]", "\n    matrix: { n: [1, 2] }"), /matrix job/);
+});

@@ -222,7 +222,8 @@ async function run(p: Parsed, io: Io): Promise<Out> {
     try { source = readFileSync(file, "utf8"); } catch { throw new CliError(EXIT.notFound, "not_found", `cannot read ${file}`); }
     const kind = (str(p, "kind") ?? "push") as "push";
     try {
-      const r = compile(source, { repository: "local/check", kind, ref: str(p, "ref") ?? "refs/heads/main", sha: "0".repeat(40), trusted: true });
+      const r = compile(source, { repository: "local/check", kind, ref: str(p, "ref") ?? "refs/heads/main", sha: "0".repeat(40), trusted: true,
+        ...(kind === "pull_request" ? { baseBranch: str(p, "base") ?? "main" } : {}) });
       const jobs = r.plan.jobs.map((j) => ({ key: j.key, requires: j.requires, needs: j.needs }));
       return { value: { ok: true, file, kind, jobs, planDigest: r.planDigest }, text: `${file}: ok, ${jobs.length} job(s) for ${kind}: ${jobs.map((j) => j.key).join(", ")}` };
     } catch (e) {

@@ -17,7 +17,7 @@ import { main, EXIT, type Io } from "../src/cli/main.ts";
 import { failedStep, logTail } from "../src/ci/failure.ts";
 
 const h = (s: string) => createHash("sha256").update(s).digest("hex");
-const ADMIN = "adm-token-" + "a".repeat(40), READER = "read-token-" + "b".repeat(40), SUBMITTER = "sub-token-" + "c".repeat(40);
+const ADMIN = "adm-token-" + "a".repeat(40), READER = "read-token-" + "b".repeat(40), SUBMITTER = "sub-token-" + "c".repeat(40), READALL = "all-token-" + "d".repeat(40);
 const SPEC = `version: 1
 on: { push: {}, pull_request: {} }
 jobs:
@@ -62,7 +62,7 @@ before(async () => {
   made.scm.branches.set(`${repo}#main`, commit);
   const cas = new ContentStore({ root: mkdtempSync(join(tmpdir(), "cas-")), minFreeBytes: 0 });
   server = createControlServer({ cp, cas, webhookSecret: "x", operators: {
-    [h(ADMIN)]: "alice", [h(READER)]: { who: "bob", scopes: ["runs:read", "artifacts:read"] }, [h(SUBMITTER)]: { who: "carol", scopes: ["runs:read"] },
+    [h(ADMIN)]: "alice", [h(READER)]: { who: "bob", scopes: ["runs:read", "artifacts:read"] }, [h(SUBMITTER)]: { who: "carol", scopes: ["runs:read"] }, [h(READALL)]: { who: "dave", scopes: ["runs:read-all"] },
   } });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   url = `http://127.0.0.1:${(server.address() as any).port}`;
@@ -290,4 +290,15 @@ test("artifact get: a missing directory is created; an unwritable destination fa
   const bad = await cli(["ci", "artifact", "get", runId, "dist.txt", "--output", "blocker/dist.txt", "--json"], {}, dir);
   assert.equal(bad.code, EXIT.failed);
   assert.equal(bad.json.error.code, "cannot_write");
+});
+
+test("runs:read-all reads every run, log and artifact, and can change nothing", async () => {
+  const env = { BOUNDRY_CI_TOKEN: READALL };
+  const list = await cli(["ci", "run", "list", "--repo", repo, "--sha", commit, "--json"], env);
+  assert.ok(list.json.some((r: any) => r.id === runId), "sees runs it did not submit");
+  assert.equal((await cli(["ci", "run", "show", runId, "--json"], env)).json.failures[0].failedStep, "integration tests");
+  assert.equal((await cli(["ci", "job", "logs", runId, "test", "--json"], env)).code, EXIT.done);
+  assert.equal((await cli(["ci", "artifact", "get", runId, "dist.txt", "--json"], env, mkdtempSync(join(tmpdir(), "ra-")))).json.verified, true);
+  assert.equal((await cli(["ci", "run", "cancel", runId, "--yes", "--json"], env)).code, EXIT.notAuthorized);
+  assert.equal((await cli(["ci", "run", "rerun", runId, "--yes", "--json"], env)).code, EXIT.notAuthorized);
 });

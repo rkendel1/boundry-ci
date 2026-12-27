@@ -23,7 +23,8 @@ export interface HttpOptions {
   /**
    * sha256 hex of operator tokens -> identity, or identity + scopes. A bare identity means scope "admin".
    * Scopes: admin (everything), executions:submit (POST /v1/executions), runs:read (runs, jobs, statuses, logs,
-   * evidence), artifacts:read (artifact bytes). A token without admin reads only runs it submitted.
+   * evidence), artifacts:read (artifact bytes), runs:read-all (read every run, log and artifact; no writes).
+   * A token with neither admin nor runs:read-all reads only runs it submitted.
    */
   operators: Record<string, string | { who: string; scopes: string[] }>;
   log?: (msg: string, fields?: Record<string, unknown>) => void;
@@ -44,7 +45,10 @@ const OPERATOR_SCOPE: Record<CiCapability, string> = {
   "ci.run.cancel": "admin", "ci.job.approve": "admin", "ci.run.dispatch": "admin",
 };
 /** Who is asking, as established for one request. */
-interface Principal { who: string; kind: "operator" | "agent"; admin: boolean; decisionId: string | null }
+interface Principal { who: string; kind: "operator" | "agent"; admin: boolean; decisionId: string | null; seesAllRuns: boolean }
+/** An operator scope that reads every run, log and artifact and changes nothing (investigation, parity checks). */
+const READ_ALL = "runs:read-all";
+const READ_CAPS = new Set<CiCapability>(["ci.run.read", "ci.artifact.read"]);
 
 class HttpError extends Error { readonly status: number; constructor(status: number, msg: string) { super(msg); this.status = status; } }
 
@@ -112,12 +116,13 @@ export function createControlServer(o: HttpOptions): Server {
       const d = await o.authboundry.decide(agent, cap);
       log("authz", { authority: "authboundry", capability: cap, allowed: d.allowed, decisionId: d.decisionId, ...(d.allowed ? { who: d.who } : { reason: d.reason }) });
       if (!d.allowed) throw new HttpError(d.status, `${cap}: ${d.reason}${d.decisionId ? ` (decision ${d.decisionId})` : ""}`);
-      return { who: d.who, kind: "agent", admin: false, decisionId: d.decisionId };
+      return { who: d.who, kind: "agent", admin: false, decisionId: d.decisionId, seesAllRuns: true };
     }
     const c = caller(req);
     const admin = c.scopes.includes("admin");
-    if (!admin && !c.scopes.includes(OPERATOR_SCOPE[cap])) throw new HttpError(403, `token for ${c.who} lacks scope ${OPERATOR_SCOPE[cap]}`);
-    return { who: c.who, kind: "operator", admin, decisionId: null };
+    const readAll = c.scopes.includes(READ_ALL) && READ_CAPS.has(cap);
+    if (!admin && !readAll && !c.scopes.includes(OPERATOR_SCOPE[cap])) throw new HttpError(403, `token for ${c.who} lacks scope ${OPERATOR_SCOPE[cap]}`);
+    return { who: c.who, kind: "operator", admin, decisionId: null, seesAllRuns: admin || readAll };
   };
   /**
    * Read a run. A non-admin operator token reads only the runs it submitted (the triggering event names it as actor);
@@ -127,7 +132,7 @@ export function createControlServer(o: HttpOptions): Server {
     const pr = who ?? await authorize(req, cap);
     const r = await cp.store.get<RunRec>(C.runs, runId);
     if (!r) throw new HttpError(404, "not found");
-    if (pr.kind === "operator" && !pr.admin && (r as RunRec & { actor?: string | null }).actor !== pr.who) throw new HttpError(404, "not found");
+    if (!pr.seesAllRuns && (r as RunRec & { actor?: string | null }).actor !== pr.who) throw new HttpError(404, "not found");
     return r;
   };
   const json = async (req: IncomingMessage) => {
@@ -260,7 +265,7 @@ export function createControlServer(o: HttpOptions): Server {
           }
         }
         // Like every other read: a token without admin sees only the runs it submitted.
-        if (pr.kind === "operator" && !pr.admin) where.push({ field: "actor", eq: pr.who });
+        if (!pr.seesAllRuns) where.push({ field: "actor", eq: pr.who });
         const limit = Number(url.searchParams.get("limit") ?? 20);
         if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new HttpError(400, "limit must be 1..200");
         const runs = await cp.store.query<RunRec>(C.runs, where, { limit, orderBy: [{ field: "createdAt", direction: "desc" }] });

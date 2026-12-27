@@ -222,6 +222,11 @@ install -D -m 0644 /dev/null /etc/boundry-ci/dedicated-ci-host
 
 ### 11.2 Deploy there
 
+Run this from your own machine (macOS or Linux with Docker and SSH access to the CI host). A Claude cloud session cannot
+do it: its network allows HTTPS through a proxy only, never SSH. The deploy builds the control image and the toolchain
+images on your machine (node-browser, polyglot, flowdb: the flowdb image is about 5 GB and compiles cargo-audit, so the first
+deploy takes a while) and ships them over SSH.
+
 In `deploy.env`: `HOST=root@<ci-host>`, `PRODUCTION_ADDRESSES=<production host addresses>`,
 `FELTDB_IMAGE=<the image tag the old host's CI FeltDB runs>` (shipped from your machine if absent), the four
 `GITHUB_*` values and `PUBLIC_HOST`. Then:
