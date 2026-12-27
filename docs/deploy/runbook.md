@@ -1,4 +1,4 @@
-# Boundry CI operator runbook (shared Hetzner host)
+# Boundry CI operator runbook (dedicated Hetzner CI host)
 
 Everything here is executed by an operator. Steps marked **APPROVAL** change the host and must be
 explicitly authorized first. Nothing in this runbook modifies or restarts an existing Boundry service,
@@ -10,6 +10,11 @@ Layout: `/opt/boundry-ci/{releases/<id>,active,current,bin}`, `/etc/boundry-ci/{
 Identities: uid 21030 (control), uid 21031 (CI FeltDB), account `bci-worker` (worker + rootless Podman).
 
 ## 0. Read-only checks (no approval needed)
+
+The target must be a **dedicated CI host**: a machine that serves nothing else. The deploy enforces it
+(`dedicated-host-check.sh`): the operator's declaration `/etc/boundry-ci/dedicated-ci-host` must exist, no container
+may run there except Boundry CI's own, no platform state directory may exist, and none of the host's addresses may be in
+`PRODUCTION_ADDRESSES` (set it in the gitignored `deploy.env`). `npm run deploy:hetzner -- --check` prints the verdict.
 
 ```bash
 appboundry/deploy/boundry/host-preflight.sh root@<host> host-preflight.json
@@ -189,3 +194,65 @@ it stays pending, no worker advertises `linux-browser`, and a repository already
 | 11 | Neighbour comparison (host-preflight again) | no | diff = only boundry-ci additions |
 | 12 | Caddy route + webhook delivery test (§9) | **yes** | GitHub "Recent deliveries" 2xx, run created |
 | 13 | Status delivered to a test repository | no | commit status visible on GitHub |
+
+## 11. Move Boundry CI from a shared host to a dedicated CI host — APPROVAL
+
+### 11.0 Interim (old, shared host)
+
+```bash
+systemctl disable --now boundry-ci-worker
+```
+
+The control plane keeps receiving webhooks and records runs as queued; no repository code runs on the shared host.
+Shadow `boundry-ci/*` statuses stay pending. GitHub-hosted jobs are unaffected for repositories that have not set `BOUNDRY_CI=on`; for any that have, delete the
+variable first (§10 step 4) so their jobs run on GitHub meanwhile.
+Verify no job container remains: `runuser -u bci-worker -- env XDG_RUNTIME_DIR=/run/user/$(id -u bci-worker) podman ps`.
+
+### 11.1 Provision the dedicated host (owner)
+
+One machine that runs nothing else. Sizing from measured load (`docs/audit/2026-12-actions-baseline.md` §5): 8 job slots
+of 2 vCPU / 4–8 GB cover 94% of busy time, so ≥ 16 vCPU / 64 GB / ≥ 500 GB NVMe, x86-64 (the toolchain images are
+x86-64 only). Ubuntu 24.04. Docker Engine with the compose plugin, Caddy, Node ≥ 22 (for `image-identity.mjs`).
+Put it in its own Hetzner project or firewall group: inbound 22 (operator addresses only) and 443; **no route or
+credential to any production host**. Then declare it:
+
+```bash
+install -D -m 0644 /dev/null /etc/boundry-ci/dedicated-ci-host
+```
+
+### 11.2 Deploy there
+
+In `deploy.env`: `HOST=root@<ci-host>`, `PRODUCTION_ADDRESSES=<production host addresses>`,
+`FELTDB_IMAGE=<the image tag the old host's CI FeltDB runs>` (shipped from your machine if absent), the four
+`GITHUB_*` values and `PUBLIC_HOST`. Then:
+
+```bash
+npm run deploy:hetzner -- --check
+```
+
+```bash
+npm run deploy:hetzner
+```
+
+### 11.3 Bring the state across (backup → restore)
+
+On the old host, after §11.0: `/opt/boundry-ci/bin/bci-deploy backup /var/backups/boundry-ci` (writes `/var/backups/boundry-ci/<ts>`).
+Copy that directory to the CI host, then there:
+
+```bash
+/opt/boundry-ci/bin/bci-deploy restore /var/backups/boundry-ci/<YYYYMMDDTHHMMSSZ>
+```
+
+Restore verifies checksums, restores FeltDB and artefacts, restarts and runs full verification (§7).
+
+### 11.4 Switch ingress, then remove from the old host
+
+1. Run `npm run deploy:hetzner -- --ingress` against the CI host.
+2. Point the `PUBLIC_HOST` DNS record at the CI host. The GitHub App webhook URL does not change.
+3. Check that GitHub *App settings → Advanced → Recent deliveries* returns 2xx from the new host, and that a push to
+   `rkendel1/boundry-ci` gets `boundry-ci/*` statuses.
+4. On the old host, run §8 (remove), remove `/etc/caddy/boundry-ci.caddy` and its `import` line, then
+   `caddy validate` and `systemctl reload caddy`. Keep `/var/lib/boundry-ci` until the CI host has run for a week.
+
+Evidence to record privately, referenced from `docs/backlog.md` (HOST-1): the `--check` verdict, the `apply` output (`committed`), the restore
+journal entry, a delivered status, and `host-preflight.sh` on the old host showing no boundry-ci containers.

@@ -16,6 +16,11 @@ cd "$dir"
 # shellcheck disable=SC2154
 : "$tag" "$rev" "$id" "$ingress" "$TOOLCHAIN_IMAGES"
 
+step "Dedicated CI host"
+# Boundry CI runs untrusted code. It is never installed on a host that also serves production (docs/deploy/runbook.md §0).
+BCI_PRODUCTION_ADDRESSES=${PRODUCTION_ADDRESSES:-} bash ./dedicated-host-check.sh \
+  || die "this host is not a dedicated CI host; Boundry CI is not installed on a host that serves production"
+
 step "Checking the host"
 command -v docker >/dev/null || die "docker is not installed"
 docker compose version >/dev/null 2>&1 || die "the docker compose plugin is not installed"

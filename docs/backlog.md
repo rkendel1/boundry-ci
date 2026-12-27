@@ -1,0 +1,208 @@
+# Boundry CI backlog: Hetzner execution, migration, experimental Xcode, Boundry CLI
+
+Maintained in the repository; update it in the same commit as the work it describes. Words used:
+**implemented** (code exists), **tested** (ran outside production), **live** (runs in production),
+**verified** (live and observed with recorded evidence), **blocked** (cannot proceed; blocker named), **missing**.
+
+Last full inspection: **2026-12-27**. The scripts that produce every measurement are in `docs/audit/evidence/2026-12-27/`
+(§6); their outputs and the raw GitHub data describe private repositories and are not committed here.
+
+## 1. State as of 2026-12-27
+
+Boundry CI is live and posts `boundry-ci/*` commit statuses through its GitHub App. Repositories with a
+`.boundry/ci.yaml` run on Boundry CI **in shadow** (statuses only, nothing gates on them); **no repository has cut over**
+(`BOUNDRY_CI` is on nowhere), so every job still runs on GitHub-hosted runners, and GitHub-hosted spend has not fallen.
+Shadow verdicts do not yet agree with GitHub's on enough consecutive commits for any repository to meet the cutover rule
+(runbook §10). Where Boundry CI is installed today does not meet the dedicated-host rule (runbook §0); HOST-0/HOST-1
+fix that.
+
+Per-repository and per-job measurements, parity counts and the host finding are kept out of this public repository
+(they describe private repositories and a production system). The owner holds them; regenerate them with §6.
+Apple's Xcode and Apple SDKs Agreement prohibits running Xcode on non-Apple hardware, and no inventoried repository
+has an Xcode project (`docs/research/xcode-linux-arm64.md`). GitHub Free gives private repositories no enforceable
+required checks (`docs/audit/2026-12-actions-baseline.md` §1).
+
+## 2. Done in this change (2026-12-27)
+
+| Item | Status | Evidence |
+|---|---|---|
+| `deploy/hetzner/dedicated-host-check.sh`: refuses any host that is not declared CI-only, runs a non-Boundry-CI container, has platform state, or has a listed production address | implemented, tested | `test/dedicated-host.test.ts` 7/7; in `npm test` and the dogfood pipeline |
+| `deploy-remote.sh` runs it before anything else; `deploy.sh --check` reports it; `PRODUCTION_ADDRESSES` in `deploy.env` | implemented | **not run against a host** (no access) |
+| `deploy.sh` ships `FELTDB_IMAGE` from the operator's machine when the host lacks it (a dedicated host has no platform FeltDB container to copy it from) | implemented | not run against a host |
+| `BLOCKED_CAPABILITIES`: `experimental-linux-arm64-xcode` refused at compile (with the licence reason) and when granting worker capabilities | implemented, tested | `test/compile.test.ts` |
+| Runbook §0 (dedicated host rule), §11 (move to a dedicated CI host: interim stop, provision, deploy, backup → restore, DNS, removal) | documented | `docs/deploy/runbook.md` |
+| Xcode/iDroid investigation: what the action does, what iDroid needs, licence text | documented | `docs/research/xcode-linux-arm64.md` |
+| CLI / forge inventory and design (option A recommended) | documented | `docs/cli/design.md` |
+| Measurement and parity scripts (outputs held privately) | implemented, run | `docs/audit/evidence/2026-12-27/` |
+
+## 3. Migration status
+
+| Repository | Boundry pipeline | Runs on Boundry CI | Cut over | Blocking tasks |
+|---|---|---|---|---|
+| boundry-ci | yes | yes (no GitHub workflows) | yes | HOST-1 |
+| authboundry, org-agent | yes (gated jobs) | shadow | no | HOST-1, PAR-1 |
+| feltkit | yes (`test`, `e2e`) | shadow | no | HOST-1, PAR-1, PAR-2, RED-2 |
+| appboundry | yes (`build`, `portal`) | shadow | no | HOST-1, RED-1, RED-3, PAR-3 |
+| flow_db | no | no | no | FLOW-1, CONT-1 |
+| appport | no | no | no | APPPORT-1 |
+
+Jobs that stay on GitHub, with the reason:
+
+| Jobs | Reason | Task |
+|---|---|---|
+| flow_db `ci.yml`, `architecture-conformance`, `rust-contract-mutations`, `rust-crate-validate`, `proof-qualification`, `disaster-recovery` | no `.boundry/ci.yaml`; `build-container` needs a container engine; `release.yml` promotes what `ci.yml` attests | FLOW-1, CONT-1 |
+| appport (11 workflows) | no `.boundry/ci.yaml` | APPPORT-1 |
+| feltkit `isolation`; appboundry `host-isolation`, `boundry-images`, `feltkit-deploy-acceptance`, `host-build-compatibility` | need a container engine inside the job | CONT-1 |
+| feltkit `e2e-feltdb` | failing on GitHub; needs `FLOW_DB_READ_TOKEN` | RED-2 |
+| authboundry `cli-smoke` darwin, linux-arm64; `release.yml` `build-native` | macOS / ARM64 hardware | MAC-1, ARM-1 |
+| all publish/release/deploy workflows | release and deploy stay out of ordinary CI migration | REL-1 |
+
+## 4. Tasks
+
+Ordered by dependency, then value. Each has acceptance criteria that are observable.
+
+### Safety: a dedicated CI host
+
+**HOST-0. Interim: stop any worker on a host that is not dedicated. Owner, now.** No dependency.
+`systemctl disable --now boundry-ci-worker` (runbook §11.0). No coverage is lost while no repository is cut over.
+*Accept:* `systemctl is-active boundry-ci-worker` = inactive; `podman ps` as bci-worker empty; shadow statuses stay pending.
+
+**HOST-1. Dedicated CI host and migration.** Depends on owner provisioning (runbook §11.1).
+*Accept:* `deploy:hetzner --check` prints `dedicated CI host: yes`; `apply` → `committed`; restore journal entry;
+the public CI host name resolves to the CI host; a push to `rkendel1/boundry-ci` gets `boundry-ci/*` success from the new
+worker (status `target_url` run shows the new worker id); the previous host shows no `com.boundry.owner=boundry-ci`
+containers and no `boundry-ci-worker` unit.
+
+**HOST-2. Separate control plane address from the production host's network.** Depends on HOST-1.
+Firewall: CI host has no route/credential to the production host (test: from a job, `curl` the production host's
+address and its internal ports → refused). *Accept:* the test is a job in `.boundry/ci.yaml` that must fail to connect.
+
+### Stop paying for red CI (no migration needed)
+
+**RED-1. appboundry `cloud-portal`.** Never green in the measured window and the largest single cost. Fix the failing
+unit and browser tests, or disable the workflow until fixed.
+*Accept:* ≥ 5 consecutive green runs on `main`, or the workflow disabled with an issue linked.
+
+**RED-2. feltkit `e2e-feltdb`.** Fails at checkout on every run. Fix the token or remove the job.
+*Accept:* green on `main`, or removed.
+
+**RED-3. appboundry `ci` `build`.** Mostly failing on GitHub. *Accept:* green on `main` for a week.
+
+### Parity, then cutover
+
+**PAR-1. Explain the "absent" statuses.** Needs an operator token (`runs:read`) or host access. For each repository,
+list the commits GitHub ran that Boundry CI did not, and why (event kind not in `on:`, branch filter, superseded by
+concurrency, worker capacity, pipeline file not yet on that branch). *Accept:* every absent commit classified; any
+unintended gap fixed in the pipeline file.
+
+**PAR-2. feltkit `test` verdicts differ from GitHub on several commits.** The 2026-12-17 audit found
+environment-specific failures (Chromium + proxy, webhook destination, null exit code). *Accept:* failing test names per
+commit from Boundry CI logs; each cause fixed or documented as a real defect; 20 consecutive agreeing commits.
+
+**PAR-3. appboundry `build` verdicts differ from GitHub on several commits**, mostly Boundry-pass/GitHub-fail. A job that passes on Boundry
+CI and fails on GitHub can hide a real failure. *Accept:* causes recorded; 20 consecutive agreeing commits.
+
+**CUT-n. Cut over one repository.** Depends on HOST-1 and that repository's PAR tasks. Order: authboundry, org-agent,
+feltkit, appboundry. Runbook §10. *Accept:* `BOUNDRY_CI=on`; for 7 days the gated jobs show `skipped` on GitHub
+(re-run `jobs-by-conclusion.py`), `boundry-ci/*` statuses present on every push and PR head; GitHub minutes for those
+jobs = 0.
+
+### Remaining migration
+
+**CONT-1. Container builds in jobs.** feltkit `isolation`, flow_db `build-container`, appboundry `host-isolation`,
+`boundry-images`. Design a `container-build` capability on a separate worker (rootless Podman/BuildKit inside a
+throwaway VM or a dedicated worker account), never the Docker socket. *Accept:* feltkit `isolation` runs on Boundry CI
+and agrees with GitHub on 20 commits; a hostile job cannot reach the host's Podman/Docker (test job).
+
+**FLOW-1. flow_db pipeline.** Depends on HOST-1 (capacity), CONT-1 for `build-container`. Stages exist in
+`tools/ci.mjs`; needs a Rust+Node toolchain image. Keep `release.yml` attestation semantics.
+*Accept:* `.boundry/ci.yaml` on flow_db; parity on 20 commits; plan for `release.yml` to consume the Boundry artefact.
+
+**APPPORT-1. appport pipeline.** *Accept:* `.boundry/ci.yaml`, parity on 20 commits, gate variable, cutover.
+
+**VAL-1. Validation on the dedicated host.** Depends on HOST-1. These behaviours are tested locally
+(`test/platform.test.ts`, `test/e2e.test.ts`) and **not verified on Hetzner**: deliberate failure, cancellation,
+timeout, concurrent jobs at the configured slot count, worker restart mid-job, host reboot, artefact upload/download,
+secret absent in fork PR (`rkendel1/boundry-ci` is public: open a fork PR that prints its env and tries the secret
+files), workspace cleanup, no access to the production host. *Accept:* each run recorded with run id and outcome in
+`docs/deploy/validation-<date>.md`.
+
+**COST-1. Measured cost report after cutover.** Re-run `collect-actions.mjs` + `jobs-by-conclusion.py` for 30 days after
+the last CUT; compare with the private baseline of 2026-12-27; add the CI host's monthly price. No extrapolation from one job.
+
+**ARM-1. Linux ARM64 worker** for authboundry `cli-smoke` linux-arm64 (Hetzner CAX). Only if the owner wants it off GitHub (small cost today). *Accept:* parity on 20 commits.
+
+**MAC-1. macOS worker** (Apple-branded hardware) for authboundry darwin `cli-smoke` and `release` `build-native`. Needs a macOS sandbox strategy in the executor (no OCI on macOS). *Accept:* darwin legs agree on
+20 commits; job cannot read the worker account's files.
+
+**REL-1. Release/deploy workflows** stay on GitHub until the `release`/`deploy` capabilities are proven on a separate,
+pinned worker (compile rules already require digest-pinned images and explicit permissions). Out of scope for ordinary
+CI migration.
+
+### Experimental Xcode on Linux ARM64
+
+**XCODE-1. Blocked (licence).** `docs/research/xcode-linux-arm64.md`. Unblock only with Apple's written permission or a
+legal opinion the owner accepts. Then: run iDroid `spikes/p0probe.c` on a Hetzner ARM64 machine; build a real Swift
+package with this backend and with native macOS; compare build result, Mach-O contents, test results, time; remove the
+entry from `BLOCKED_CAPABILITIES` only then. Enforcement exists (compile + worker grant refuse it).
+
+### Boundry CLI and Git-native development (`docs/cli/design.md`)
+
+**FORGE-0. Owner decision: option A (Boundry contracts, GitHub backend) or B (Boundry hosts Git).** Blocks FORGE-2..6.
+
+**CLI-1. `boundry ci` against the live boundry-ci API.** No dependency; the API exists and has no CLI client.
+`ci run list/show/cancel/rerun`, `ci job show/logs [--follow]`, `ci artifact list/get`, `ci pipeline check` (local
+compile). Auth: operator/agent token from keychain or `BOUNDRY_TOKEN`, never argv. Exit codes and `--json` per design
+§3.4. *Accept:* executed against a real control plane (test harness + the live one, read-only): an agent can find a
+failed job, print its log, download its artefact, and report commit id and failing step with no human help.
+
+**CLI-2. Capability catalogue + completion + `--version --json`.** Depends on CLI-1. The catalogue generates help,
+completion and an MCP tool list. *Accept:* `boundry capability list --json` validates against a published schema;
+completion for bash/zsh/fish generated, not hand-written.
+
+**AUTHZ-1. boundry-ci accepts authboundry principals.** Replace/extend operator tokens with
+`POST /_authboundry/authorize/check` decisions for `ci.*` capabilities; record `decision_id` in the audit trail.
+*Accept:* an `aga_` agent credential with only `ci.run.read` can read runs and is refused `ci.run.cancel` (test).
+
+**FORGE-1. Capability service placement + audit record.** Depends on FORGE-0. Decide with evidence where `change.*`,
+`review.*`, `policy.*` run; one audit record per invocation regardless of interface.
+
+**FORGE-2. `change`/`review` through the GitHub backend.** create, show, diff, log, checks, review request/approve/
+request-changes/comment. *Accept:* full cycle on a test repository via CLI and via HTTP produce identical audit records.
+
+**FORGE-3. Merge policy + `change merge`.** Required boundry-ci checks on the exact head, approvals, conflict detection,
+`expectedHead` fence, strategies merge/squash/rebase/ff, provenance record, `revert`. Fills the gap GitHub Free leaves
+(no enforceable required checks on private repos). *Accept:* merge refused with exit 1/5 when a check is red or head
+moved; allowed and recorded when green.
+
+**FORGE-4. Merge queue.** Serialised, re-tests the merge result before landing. *Accept:* two concurrent merges onto
+the same base never land an untested combination (test).
+
+**FORGE-5. Issues.** Owner choice: GitHub issues via adapter, or feltkit Boards (not deployed today).
+
+**FORGE-6. Cross-repository change sets.** Ordered merge plan; members merge only when all are mergeable.
+
+**NL-1. Intent interface.** Last. Produces a `--dry-run` plan of capability calls for approval; never executes directly.
+
+## 5. Next recommended task
+
+1. **HOST-0** (owner, one command): stops untrusted code running on a non-dedicated host, at zero coverage cost.
+2. **RED-1** (owner of appboundry): the largest single cost, and it buys no signal.
+3. **HOST-1**, then **PAR-1** (needs an operator token for whoever does it).
+4. In code, with no external dependency: **CLI-1**.
+
+## 6. Reproduce the measurements
+
+```bash
+node tools/inventory/collect-actions.mjs --since 2026-12-17 --out /tmp/actions rkendel1/feltkit rkendel1/appboundry rkendel1/authboundry rkendel1/org-agent rkendel1/appport rkendel1/flow_db
+```
+
+```bash
+python3 -I docs/audit/evidence/2026-12-27/jobs-by-conclusion.py /tmp/actions 2026-12-17
+```
+
+```bash
+python3 -I docs/audit/evidence/2026-12-27/parity.py /tmp/actions 2026-12-22
+```
+
+`parity.py` reads commit statuses live, so later runs reflect later statuses.

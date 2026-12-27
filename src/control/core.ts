@@ -8,7 +8,7 @@
 // Every lease creates a new, independently identified attempt record; attempts are never overwritten
 // once terminal.
 import { randomUUID } from "node:crypto";
-import { compile, parseSpec, SpecError, SPEC_PATH, type PlanJob, type Plan } from "../spec/compile.ts";
+import { compile, parseSpec, SpecError, SPEC_PATH, BLOCKED_CAPABILITIES, type PlanJob, type Plan } from "../spec/compile.ts";
 import { compileRecipeSource, RecipeError, RECIPES_DIR, type CompiledRecipe } from "../recipes/compile.ts";
 import { explain, explainDiagnostics } from "../recipes/explain.ts";
 import type { FileSource } from "../recipes/facts.ts";
@@ -355,6 +355,7 @@ export class ControlPlane {
 
   /** Operator action: create a worker identity with the capabilities it is allowed to serve. */
   async createWorker(id: string, allowedCapabilities: string[]): Promise<string> {
+    for (const c of allowedCapabilities) if (BLOCKED_CAPABILITIES[c]) throw new Error(`capability '${c}' is ${BLOCKED_CAPABILITIES[c]}`);
     if (!WORKER_ID.test(id)) throw new Error("worker id must match [a-z0-9][a-z0-9_-]{0,62}");
     const token = `bci_w_${randomUUID().replace(/-/g, "")}${randomUUID().replace(/-/g, "")}`;
     await this.store.transact(`worker-create:${id}:${sha256Hex(token)}`, [{ collection: C.workers, id, requireAbsent: true, value: {
@@ -369,6 +370,7 @@ export class ControlPlane {
    * otherwise set its granted capabilities; with rotate, issue a new token (old one stops working).
    */
   async ensureWorker(id: string, allowedCapabilities: string[], rotate = false): Promise<string | null> {
+    for (const c of allowedCapabilities) if (BLOCKED_CAPABILITIES[c]) throw new Error(`capability '${c}' is ${BLOCKED_CAPABILITIES[c]}`);
     if (!WORKER_ID.test(id)) throw new Error("worker id must match [a-z0-9][a-z0-9_-]{0,62}");
     const existing = await this.store.get<WorkerRec>(C.workers, id);
     if (!existing) return this.createWorker(id, allowedCapabilities);

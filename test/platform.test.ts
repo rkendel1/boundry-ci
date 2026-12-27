@@ -505,3 +505,13 @@ test("deploy canary jumps the build queue, and the internal lane serves only can
   const runId2 = await cp.createCanary(`alpine@sha256:${"c".repeat(64)}`);
   assert.equal((await cp.lease(w))!.runId, runId2);
 });
+
+test("a blocked capability cannot be granted to a worker, new or existing", async () => {
+  const { cp } = makeCp(db);
+  const blocked = "experimental-linux-arm64-xcode";
+  await assert.rejects(cp.createWorker("w-xcode", ["linux-small", blocked]), /is blocked: the Xcode and Apple SDKs Agreement/);
+  assert.equal(await cp.store.get(C.workers, "w-xcode"), null, "no identity was created");
+  const w = await worker(cp);
+  await assert.rejects(cp.ensureWorker(w.id, [blocked]), /is blocked/);
+  assert.deepEqual((await cp.store.get<WorkerRec>(C.workers, w.id))!.allowedCapabilities, ["linux-small"], "grants unchanged");
+});

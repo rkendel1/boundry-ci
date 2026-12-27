@@ -120,3 +120,18 @@ test("glob matching", () => {
   assert.ok(globMatch("v*", "v1.2.3"));
   assert.ok(!globMatch("main", "main2"));
 });
+
+test("a blocked capability is refused, with the reason, and never matched to another backend", () => {
+  const spec = `
+version: 1
+name: ios
+on: { push: { branches: [main] } }
+jobs:
+  build:
+    image: mirror.gcr.io/library/node:22-bookworm-slim
+    requires: [experimental-linux-arm64-xcode]
+    steps: [{ name: build, run: xcodebuild build }]
+`;
+  assert.throws(() => compile(spec, ctx()), (e: unknown) =>
+    e instanceof SpecError && /experimental-linux-arm64-xcode' is blocked: the Xcode and Apple SDKs Agreement/.test(String((e as Error).message) + JSON.stringify((e as any).problems ?? "")));
+});

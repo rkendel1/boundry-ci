@@ -13,6 +13,15 @@ const validateSchema = ajv.compile(schema);
 export const SPEC_PATH = ".boundry/ci.yaml";
 export const COMPILER_VERSION = "boundry-ci-compiler/1";
 
+/**
+ * Capabilities that no job may require and no worker may be granted, with the reason. A blocked backend is not a
+ * fallback for anything: it does not run at all until the reason is resolved (docs/research/xcode-linux-arm64.md).
+ */
+export const BLOCKED_CAPABILITIES: Readonly<Record<string, string>> = {
+  "experimental-linux-arm64-xcode":
+    "blocked: the Xcode and Apple SDKs Agreement (EA2002 §2.5, §2.7) prohibits running Apple software on non-Apple-branded hardware; use a native macOS worker",
+};
+
 export type EventKind = "push" | "pull_request" | "tag" | "release" | "schedule" | "manual" | "upstream";
 
 export interface CompileContext {
@@ -102,6 +111,13 @@ export function parseSpec(source: string): any {
   } catch (e) {
     throw new SpecError([`YAML: ${(e as Error).message.split("\n")[0]}`]);
   }
+  // Before the schema, whose enum would only say "must be equal to one of the allowed values": say why it is refused.
+  const blocked: string[] = [];
+  const jobsOf = (o: any) => (o && typeof o === "object" ? Object.entries(o) : []) as [string, any][];
+  for (const [where, j] of [...jobsOf((doc as any)?.jobs).map(([k, v]) => [`jobs.${k}`, v]), ...jobsOf((doc as any)?.templates).map(([k, v]) => [`templates.${k}`, v]), ["defaults", (doc as any)?.defaults]] as [string, any][]) {
+    for (const c of Array.isArray(j?.requires) ? j.requires : []) if (typeof c === "string" && BLOCKED_CAPABILITIES[c]) blocked.push(`${where}: capability '${c}' is ${BLOCKED_CAPABILITIES[c]}`);
+  }
+  if (blocked.length) throw new SpecError(blocked);
   if (!validateSchema(doc)) {
     throw new SpecError((validateSchema.errors ?? []).map((e: any) => `${e.instancePath || "/"} ${e.message}`));
   }

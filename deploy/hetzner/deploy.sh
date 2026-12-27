@@ -34,6 +34,8 @@ GITHUB_INSTALLATIONS=""
 GITHUB_APP_KEY_FILE=""
 GITHUB_WEBHOOK_SECRET=""
 PUBLIC_HOST=""
+# Space-separated addresses of production hosts. The deploy refuses a host that has any of them.
+PRODUCTION_ADDRESSES=""
 # shellcheck disable=SC2034  # read indirectly when writing vars
 FELTDB_IMAGE=""
 # shellcheck disable=SC2034  # read indirectly when writing vars
@@ -83,6 +85,7 @@ echo "ok ($platform)"
 
 if [ "$check" = 1 ]; then
   step "Host report (read-only)"
+  r "BCI_PRODUCTION_ADDRESSES='$PRODUCTION_ADDRESSES' bash -s" < "$here/dedicated-host-check.sh" || true
   r 'bash -s' < "$here/ci-preflight.sh"
   step "Also required"
   r "bash -s -- '$FELTDB_CONTAINER'" <<'EOF'
@@ -125,7 +128,7 @@ On the server this will, where not already done:
   - load the toolchain images for bci-worker (1-2 GB each, only when changed)
   - start the new release, health-check it, and roll back if the checks fail
   - enable the worker and the hourly backup timer
-This is a shared production server.
+This must be a dedicated CI host: the server half refuses a host that serves production.
 EOF
 if [ "$yes" != 1 ]; then
   printf 'Type "deploy" to continue: '
@@ -146,6 +149,13 @@ else
   docker save "$tag" | gzip | ssh "${ssh_opts[@]}" "$HOST" 'gunzip | docker load'
 fi
 
+if [ -n "$FELTDB_IMAGE" ] && ! r "docker image inspect '$FELTDB_IMAGE'" >/dev/null 2>&1; then
+  # A dedicated host has no platform FeltDB container to copy the image from: ship it from this machine.
+  step "FeltDB image $FELTDB_IMAGE"
+  docker image inspect "$FELTDB_IMAGE" >/dev/null 2>&1 || die "FELTDB_IMAGE $FELTDB_IMAGE is neither on the server nor on this machine"
+  docker save "$FELTDB_IMAGE" | gzip | ssh "${ssh_opts[@]}" "$HOST" 'gunzip | docker load'
+fi
+
 step "Uploading deploy files"
 up="$tmp/up"; mkdir "$up"
 git archive "$rev" deploy/hetzner | tar -x -C "$up" --strip-components 2
@@ -157,7 +167,7 @@ if [ -n "$GITHUB_APP_ID" ]; then
   (umask 077; cp "$GITHUB_APP_KEY_FILE" "$up/github-app.pem"; printf '%s' "$GITHUB_WEBHOOK_SECRET" > "$up/github-webhook")
 fi
 {
-  for v in tag rev id ingress GITHUB_APP_ID GITHUB_INSTALLATIONS PUBLIC_HOST FELTDB_IMAGE FELTDB_CONTAINER CANARY_IMAGE TOOLCHAIN_IMAGES; do
+  for v in tag rev id ingress PRODUCTION_ADDRESSES GITHUB_APP_ID GITHUB_INSTALLATIONS PUBLIC_HOST FELTDB_IMAGE FELTDB_CONTAINER CANARY_IMAGE TOOLCHAIN_IMAGES; do
     printf '%s=%q\n' "$v" "${!v}"
   done
 } > "$up/vars"
