@@ -43,7 +43,7 @@ required checks (`docs/audit/2026-12-actions-baseline.md` §1).
 | authboundry, org-agent | yes (gated jobs) | shadow | no | HOST-1, PAR-1 |
 | feltkit | yes (`test`, `e2e`) | shadow | no | HOST-1, PAR-1, PAR-2, RED-2 |
 | appboundry | yes (`build`, `portal`) | shadow | no | HOST-1, RED-1, RED-3, PAR-3 |
-| flow_db | no | no | no | FLOW-1, CONT-1 |
+| flow_db | on a branch (26/26 jobs agreed once, sandbox) | not yet | no | HOST-1, FLOW-1 parity, FLOW-2, CONT-1 |
 | appport | no | no | no | APPPORT-1 |
 
 Jobs that stay on GitHub, with the reason:
@@ -114,9 +114,30 @@ jobs = 0.
 throwaway VM or a dedicated worker account), never the Docker socket. *Accept:* feltkit `isolation` runs on Boundry CI
 and agrees with GitHub on 20 commits; a hostile job cannot reach the host's Podman/Docker (test job).
 
-**FLOW-1. flow_db pipeline.** Depends on HOST-1 (capacity), CONT-1 for `build-container`. Stages exist in
-`tools/ci.mjs`; needs a Rust+Node toolchain image. Keep `release.yml` attestation semantics.
-*Accept:* `.boundry/ci.yaml` on flow_db; parity on 20 commits; plan for `release.yml` to consume the Boundry artefact.
+**FLOW-1. flow_db pipeline. Implemented; 26/26 jobs agree with GitHub on one commit (in a sandbox, not yet on the
+dedicated host).** `.boundry/ci.yaml` on flow_db branch `claude/eloquent-allen-kbwlfe` runs the same `tools/ci.mjs` stages
+as `ci.yml`: rust, rust-growth, dependency-audit, native, packages, the package tests on Node 26.15.0 and 24.9.0,
+studio-browser, proof, site, upgrade-lifecycle, create-feltdb and the 10 acceptance groups. Build outputs move between
+jobs as verified `inputs`. Everything comes from one image, `deploy/toolchains/flowdb.Dockerfile`. `build-container`
+and `attest` stay on GitHub. Evidence: Boundry CI's real components (control plane, worker, Podman executor) ran it at
+`main` + the pipeline. GitHub ran the same code (`73f1be0`, run 52152261557). The first comparison agreed on 2 of 5 jobs,
+the second on 23 of 26, the third on all 26 (56 min, one 4-vCPU worker, jobs one after another). Each difference had a
+concrete cause, now fixed:
+- the image lacked `jq`;
+- cargo-audit ignored the proxy's CA, so egress jobs now also get `SSL_CERT_FILE`;
+- the executor wrote its steps script into the checkout;
+- flow_db's repository check rejected `.boundry/` (fixed in flow_db; it would have failed on GitHub too);
+- no system browser for the browser-matrix test (the image links `/usr/bin/chromium`);
+- `/dev/shm` was mounted noexec, which broke the power-loss recorder.
+On the way: `podman unshare` broke rootful Podman, and a disk-limit boundary let a truncated file pass.
+**Do not merge the pipeline into flow_db's main before the dedicated host exists.** If the Boundry CI GitHub App
+covers flow_db, the worker would start running these jobs (4 CPU and 8 GB each) wherever it runs today.
+*Remaining:* 20 agreeing commits on the dedicated host; FLOW-2.
+
+**FLOW-2. flow_db releases without GitHub test jobs.** `release.yml` promotes the candidate that `ci.yml`'s `attest`
+signs, and `attest` needs every test job. Gating those jobs on `BOUNDRY_CI` would skip `attest`. Options: `attest`
+checks the `boundry-ci/*` statuses of the same commit instead of the GitHub jobs; or `attest` and the candidate move to
+Boundry CI with a `release` worker. *Accept:* a release rehearsal promotes a candidate whose tests ran only on Boundry CI.
 
 **APPPORT-1. appport pipeline.** *Accept:* `.boundry/ci.yaml`, parity on 20 commits, gate variable, cutover.
 
