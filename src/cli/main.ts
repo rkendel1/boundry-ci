@@ -184,8 +184,9 @@ async function run(p: Parsed, io: Io): Promise<Out> {
   }
   if (noun === "auth" && a === "status") {
     const c = await context(p, io);
-    const me = await getJson<{ who: string; scopes: string[] }>(io, c, "/v1/whoami");
-    return { value: { url: c.url, who: me.who, scopes: me.scopes, tokenSource: c.tokenSource }, text: `${c.url}\n  as ${me.who}\n  scopes ${me.scopes.join(", ")}\n  token from ${c.tokenSource}` };
+    const me = await getJson<{ who: string; scopes: string[]; authority?: string; expiresAt?: unknown }>(io, c, "/v1/whoami");
+    const authority = me.authority ?? "operator-token";
+    return { value: { url: c.url, who: me.who, scopes: me.scopes, authority, ...(me.expiresAt !== undefined ? { expiresAt: me.expiresAt } : {}), tokenSource: c.tokenSource }, text: `${c.url}\n  as ${me.who} (${authority})\n  scopes ${me.scopes.join(", ")}\n  token from ${c.tokenSource}` };
   }
   if (noun === "auth" && a === "logout") {
     const c = await context(p, io, false);

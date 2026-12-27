@@ -37,6 +37,9 @@ export interface ReleaseManifest {
     githubInstallations?: string;
     publicHost?: string;
     egressCaFile?: string;
+    /** AuthBoundry enforcement (AUTHZ-1): both or neither. The check credential is secrets/control/authboundry-check. */
+    authboundryUrl?: string;
+    authboundryApplication?: string;
   };
 }
 
@@ -145,6 +148,8 @@ export class Deployer {
 
     const pem = this.secret("secrets", "control", "github-app.pem");
     report["github-app.pem"] = existsSync(pem) ? "exists" : m.settings.requireGithubApp ? "MISSING: operator must supply the GitHub App private key" : "not required";
+    const abc = this.secret("secrets", "control", "authboundry-check");
+    report["authboundry-check"] = existsSync(abc) ? "exists" : m.settings.authboundryUrl ? "MISSING: operator must supply the AuthBoundry check credential (abc_…) for the boundry-ci application" : "not required";
     return report;
   }
 
@@ -172,6 +177,9 @@ export class Deployer {
       [["secrets", "control", "github-webhook"], 0o440], [["deployer", "operator-token"], 0o600],
     ];
     if (m.settings.requireGithubApp) need.push([["secrets", "control", "github-app.pem"], 0o440]);
+    if (m.settings.authboundryUrl) need.push([["secrets", "control", "authboundry-check"], 0o440]);
+    if (!!m.settings.authboundryUrl !== !!m.settings.authboundryApplication) problems.push("settings.authboundryUrl and settings.authboundryApplication go together");
+    if (m.settings.authboundryUrl && !/^https:\/\//.test(m.settings.authboundryUrl)) problems.push("settings.authboundryUrl must be https");
     for (const [p, mode] of need) {
       const f = this.secret(...p);
       if (!existsSync(f)) { problems.push(`secret ${p.join("/")} missing (run 'deploy init' or supply it)`); continue; }
@@ -246,6 +254,8 @@ export class Deployer {
       BCI_GITHUB_APP_ID: m.settings.githubAppId ?? "", BCI_GITHUB_INSTALLATIONS: m.settings.githubInstallations ?? "",
       BCI_PUBLIC_URL: m.settings.publicHost ? `https://${m.settings.publicHost}` : "",
       BCI_GITHUB_KEY_FILE: m.settings.requireGithubApp ? "/run/secrets/github-app.pem" : "",
+      BCI_AUTHBOUNDRY_URL: m.settings.authboundryUrl ?? "", BCI_AUTHBOUNDRY_APPLICATION: m.settings.authboundryApplication ?? "",
+      BCI_AUTHBOUNDRY_CHECK_CREDENTIAL_FILE: m.settings.authboundryUrl ? "/run/secrets/authboundry-check" : "",
     };
   }
 

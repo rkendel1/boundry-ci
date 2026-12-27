@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { FeltStore } from "../src/store/feltdb.ts";
 import { ControlPlane, type SecretProvider } from "../src/control/core.ts";
 import { createControlServer } from "../src/control/http.ts";
+import { AuthBoundryPep } from "../src/authz/authboundry.ts";
 import { ContentStore } from "../src/artifacts/cas.ts";
 import { GithubAdapter } from "../src/scm/github.ts";
 import { GitScmAdapter } from "../src/scm/git.ts";
@@ -104,7 +105,14 @@ async function control() {
     }
   }
   const cas = new ContentStore({ root: join(env("BCI_DATA_DIR"), "cas"), minFreeBytes: Number(env("BCI_CAS_MIN_FREE_BYTES", String(10 * 1024 ** 3))) });
-  const server = createControlServer({ cp, cas, webhookSecret: secretFile("BCI_WEBHOOK_SECRET_FILE"), operators, log, canaryImage: process.env.BCI_CANARY_IMAGE });
+  // AuthBoundry agent credentials (optional): all three settings, or none.
+  const ab = ["BCI_AUTHBOUNDRY_URL", "BCI_AUTHBOUNDRY_APPLICATION", "BCI_AUTHBOUNDRY_CHECK_CREDENTIAL_FILE"];
+  const abSet = ab.filter((k) => process.env[k]);
+  if (abSet.length && abSet.length !== ab.length) { console.error(`set all of ${ab.join(", ")} or none (missing: ${ab.filter((k) => !process.env[k]).join(", ")})`); process.exit(2); }
+  const authboundry = abSet.length
+    ? new AuthBoundryPep({ url: env("BCI_AUTHBOUNDRY_URL"), applicationId: env("BCI_AUTHBOUNDRY_APPLICATION"), checkCredential: secretFile("BCI_AUTHBOUNDRY_CHECK_CREDENTIAL_FILE") })
+    : undefined;
+  const server = createControlServer({ cp, cas, webhookSecret: secretFile("BCI_WEBHOOK_SECRET_FILE"), operators, log, canaryImage: process.env.BCI_CANARY_IMAGE, authboundry });
   const [host, port] = env("BCI_LISTEN", "127.0.0.1:21032").split(":");
   server.listen(Number(port), host, () => log("control listening", { host, port }));
   const loop = (name: string, ms: number, f: () => Promise<unknown>) => {

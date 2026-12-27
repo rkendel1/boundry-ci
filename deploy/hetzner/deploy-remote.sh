@@ -135,13 +135,14 @@ mkdir -p "$bundle"
 install -m 0644 compose.yml "$bundle/compose.yml"
 FELTDB_IMAGE=$FELTDB_IMAGE node -e '
 const { execFileSync } = require("child_process");
-const [identity, id, revision, control, canary, appId, installs, publicHost] = process.argv.slice(1);
+const [identity, id, revision, control, canary, appId, installs, publicHost, abUrl, abApp] = process.argv.slice(1);
 const pin = (ref) => ({ ref, configDigest: JSON.parse(execFileSync("node", [identity, "identity", ref], { encoding: "utf8" })).configDigest });
 const settings = { workerCapabilities: "linux-small,linux-build,linux-browser", ociCli: "podman", casMinFreeBytes: 21474836480, leaseMs: 60000, requireGithubApp: !!appId };
 if (appId) Object.assign(settings, { githubAppId: appId, githubInstallations: installs });
 if (publicHost) settings.publicHost = publicHost;
+if (abUrl) Object.assign(settings, { authboundryUrl: abUrl, authboundryApplication: abApp });
 console.log(JSON.stringify({ releaseId: id, revision, images: { control: pin(control), feltdb: pin(process.env.FELTDB_IMAGE), canary: pin(canary) }, settings }, null, 2));
-' "$identity" "$id" "$rev" "$tag" "$CANARY_IMAGE" "$GITHUB_APP_ID" "$GITHUB_INSTALLATIONS" "$PUBLIC_HOST" > "$bundle/release.json"
+' "$identity" "$id" "$rev" "$tag" "$CANARY_IMAGE" "$GITHUB_APP_ID" "$GITHUB_INSTALLATIONS" "$PUBLIC_HOST" "${AUTHBOUNDRY_URL:-}" "${AUTHBOUNDRY_APPLICATION:-}" > "$bundle/release.json"
 
 step "Secrets"
 bci init "$bundle"
@@ -149,6 +150,10 @@ if [ -f github-app.pem ]; then
   install -m 0440 -o root -g 21030 github-app.pem /etc/boundry-ci/secrets/control/github-app.pem
   install -m 0440 -o root -g 21030 github-webhook /etc/boundry-ci/secrets/control/github-webhook
   echo "GitHub App key and webhook secret installed"
+fi
+if [ -f authboundry-check ]; then
+  install -m 0440 -o root -g 21030 authboundry-check /etc/boundry-ci/secrets/control/authboundry-check
+  echo "AuthBoundry check credential installed"
 fi
 
 step "Apply (preflight, start, verify, roll back on failure)"

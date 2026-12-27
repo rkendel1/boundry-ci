@@ -166,7 +166,7 @@ export class ControlPlane {
     const outcome = !units.length ? "no-pipeline" : !live.length ? "no-matching-jobs" : live.every((u) => u.error) ? "invalid-pipeline" : "run-created";
     const ops: TxOp[] = [{ collection: C.events, id: eventId, requireAbsent: true, value: {
       eventKey, provider: ev.provider, deliveryId: ev.deliveryId, kind: ev.kind, repository: ev.repository, ref: ev.ref, sha: ev.sha, trusted: ev.trusted,
-      actor: ev.actor ?? null, receivedAt: now, runId: live[0]?.runId ?? null, runIds: live.map((u) => u.runId), outcome,
+      actor: ev.actor ?? null, decisionId: ev.decisionId ?? null, receivedAt: now, runId: live[0]?.runId ?? null, runIds: live.map((u) => u.runId), outcome,
     } }];
     const baseRun = {
       repository: ev.repository, eventId, kind: ev.kind, ref: ev.ref, sha: ev.sha, trusted: ev.trusted, actor: ev.actor ?? null,
@@ -479,7 +479,7 @@ export class ControlPlane {
     const strip = <T extends Rec>(r: T) => body(r);
     return {
       run: strip(run),
-      trigger: event ? { kind: event.kind, ref: event.ref, sha: event.sha, actor: event.actor, provider: event.provider, deliveryId: event.deliveryId, receivedAt: event.receivedAt, trusted: event.trusted } : null,
+      trigger: event ? { kind: event.kind, ref: event.ref, sha: event.sha, actor: event.actor, decisionId: event.decisionId ?? null, provider: event.provider, deliveryId: event.deliveryId, receivedAt: event.receivedAt, trusted: event.trusted } : null,
       definition: def ? { path: def.path, sha256: run.sourceDigest, source: def.source } : null,
       jobs: jobs.sort((a, b) => (a.key < b.key ? -1 : 1)).map((j) => ({
         key: j.key, name: j.spec.name, state: j.state, reason: j.reason, capabilities: j.spec.capabilities ?? [], image: j.spec.image, imageDigest: j.spec.imageDigest ?? null,
@@ -659,8 +659,9 @@ export class ControlPlane {
 
   // ───────────────────────── operator actions ─────────────────────────
 
-  async cancelRun(runId: string, by: string): Promise<void> {
-    await this.#casLoop<RunRec>(C.runs, runId, (r) => (r.state === "running" ? { ...r, cancelRequested: true, reason: `cancelled by ${by}` } : r));
+  /** `decisionId`: the authority's decision that allowed it (AuthBoundry), stored with the request. */
+  async cancelRun(runId: string, by: string, decisionId: string | null = null): Promise<void> {
+    await this.#casLoop<RunRec>(C.runs, runId, (r) => (r.state === "running" ? { ...r, cancelRequested: true, reason: `cancelled by ${by}`, cancelledBy: by, cancelDecisionId: decisionId } : r));
     const jobs = await this.store.query<JobRec>(C.jobs, [{ field: "runId", eq: runId }], { limit: 1000 });
     for (const j of jobs) {
       if (TERMINAL.has(j.state)) continue;
@@ -673,7 +674,7 @@ export class ControlPlane {
     await this.advance(runId);
   }
 
-  async approve(jobId: string, approver: string): Promise<void> {
+  async approve(jobId: string, approver: string, decisionId: string | null = null): Promise<void> {
     const j = await this.store.get<JobRec>(C.jobs, jobId);
     if (!j) throw new NotFound(jobId);
     if (j.state !== "awaiting_approval") throw new Conflict(`job is ${j.state}`);
@@ -681,7 +682,7 @@ export class ControlPlane {
     if (!j.trusted) throw new AuthorityError("untrusted runs cannot be approved");
     await this.store.transact(`approve:${jobId}:${j.__version}`, [
       { collection: C.jobs, id: jobId, expectedVersionToken: fenceOf(j), value: { ...body(j), state: "queued", queuedAt: this.now() } },
-      { collection: C.approvals, id: `${jobId}-${sha256Hex(approver).slice(0, 12)}`, requireAbsent: true, value: { jobId, runId: j.runId, approver, at: this.now(), planDigestAtApproval: (await this.store.get<RunRec>(C.runs, j.runId))?.planDigest } },
+      { collection: C.approvals, id: `${jobId}-${sha256Hex(approver).slice(0, 12)}`, requireAbsent: true, value: { jobId, runId: j.runId, approver, decisionId, at: this.now(), planDigestAtApproval: (await this.store.get<RunRec>(C.runs, j.runId))?.planDigest } },
     ]);
   }
 

@@ -12,6 +12,8 @@ export interface SourceEvent {
   baseBranch?: string;
   cron?: string;
   actor?: string;
+  /** The authority decision that allowed a request-driven event (AuthBoundry decision_id), recorded with it. */
+  decisionId?: string;
   prNumber?: number;
 }
 

@@ -70,7 +70,7 @@ remains possible behind the same contracts.
 - A **capability** is `{id, version, input schema, output schema, required authority, effects, idempotency key}`,
   e.g. `change.merge@1`. The CLI, web UI, MCP tools and HTTP routes are generated from or bound to the same contract
   and call the same server-side implementation. No interface implements Git or forge logic itself.
-- **Authority is decided by the capability service, never by the interface.** An agent holding an `aga_` credential
+- **Authority is decided by the capability service, never by the interface.** (Implemented for `ci.*`: AUTHZ-1.) An agent holding an `aga_` credential
   gets exactly what authboundry's evaluator allows for that principal, whether it calls the CLI, MCP or HTTP.
   The CLI holds no privilege of its own (requirement E).
 - **Audit**: every capability invocation produces one record `{principal, interface, capability@version, input digest,

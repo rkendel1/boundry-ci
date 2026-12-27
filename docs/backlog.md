@@ -170,9 +170,24 @@ semantics, service `boundry-cli`). When the CLIs share a package, both use one c
 completion and an MCP tool list. *Accept:* `boundry capability list --json` validates against a published schema;
 completion for bash/zsh/fish generated, not hand-written.
 
-**AUTHZ-1. boundry-ci accepts authboundry principals.** Replace/extend operator tokens with
-`POST /_authboundry/authorize/check` decisions for `ci.*` capabilities; record `decision_id` in the audit trail.
-*Accept:* an `aga_` agent credential with only `ci.run.read` can read runs and is refused `ci.run.cancel` (test).
+**AUTHZ-1. boundry-ci accepts AuthBoundry agent credentials. Implemented, tested, verified against a real
+AuthBoundry (not yet enabled on any deployment).** `src/authz/authboundry.ts` is the enforcement point: per request,
+`POST /_authboundry/authorize/check` with the boundry-ci check credential beside the agent's `aga_` credential, the
+principal derived by AuthBoundry, no cache. Each route asks one capability (`ci.run.read`, `ci.artifact.read`,
+`ci.execution.submit`, `ci.run.cancel`, `ci.job.approve`, `ci.run.dispatch`); operator tokens keep their scopes and
+never reach AuthBoundry; diagnostics stay operator-only. Fail closed: unreachable, 5xx, `fail_closed`, an allow
+without `decision_id`, or an answer for another capability/application is never an allow. The `decision_id` is logged
+and stored with cancels, approvals and dispatch events. Deploy path: `deploy.env` → `release.json` → compose env and a
+0440 secret file (runbook §12).
+Evidence: `test/authz.test.ts` (8 tests, contract-faithful authority, real control plane + FeltDB, and the `boundry`
+CLI with an agent credential); `test/authz-real.test.ts` 4/4 against a real AuthBoundry (production runtime at
+authboundry@f99c66b, fixture `docs/research/evidence/authboundry-fixture.rs`, result
+`docs/research/evidence/authz-real-2026-12-27.txt`): `ci.run.read` allowed, `ci.run.cancel` outside the credential's
+scopes denied with a `decision_id` even though policy grants it, an allowed cancel stores its `decision_id`, a revoked
+credential is refused on the next request.
+*Remaining:* provision the boundry-ci application in the real AuthBoundry deployment and enable it (runbook §12),
+then repeat the four checks there. The authority tests need authboundry's npm dependencies installed (`npm ci`): its
+production runtime's FeltDB bridge requires `@feltdb/core`, and without it authboundry's own real-service tests fail too.
 
 **FORGE-1. Capability service placement + audit record.** Depends on FORGE-0. Decide with evidence where `change.*`,
 `review.*`, `policy.*` run; one audit record per invocation regardless of interface.
@@ -199,7 +214,7 @@ the same base never land an untested combination (test).
 1. **HOST-0** (owner, one command): stops untrusted code running on a non-dedicated host, at zero coverage cost.
 2. **RED-1** (owner of appboundry): the largest single cost, and it buys no signal.
 3. **HOST-1**, then **PAR-1** (needs an operator token for whoever does it).
-4. In code, with no external dependency: **AUTHZ-1** (boundry-ci accepts authboundry agent credentials), then **CLI-2**.
+4. In code, with no external dependency: **CLI-2** (capability catalogue, completion, MCP tool list from one source).
 
 ## 6. Reproduce the measurements
 

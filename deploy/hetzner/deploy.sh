@@ -34,6 +34,9 @@ GITHUB_INSTALLATIONS=""
 GITHUB_APP_KEY_FILE=""
 GITHUB_WEBHOOK_SECRET=""
 PUBLIC_HOST=""
+AUTHBOUNDRY_URL=""
+AUTHBOUNDRY_APPLICATION=""
+AUTHBOUNDRY_CHECK_CREDENTIAL_FILE=""
 # Space-separated addresses of production hosts. The deploy refuses a host that has any of them.
 PRODUCTION_ADDRESSES=""
 # shellcheck disable=SC2034  # read indirectly when writing vars
@@ -53,6 +56,13 @@ if [ -n "$GITHUB_APP_ID$GITHUB_INSTALLATIONS$GITHUB_APP_KEY_FILE$GITHUB_WEBHOOK_
     [ -n "${!v}" ] || die "$v is empty: set all four GITHUB_* values, or none of them"
   done
   [ -r "$GITHUB_APP_KEY_FILE" ] || die "cannot read GITHUB_APP_KEY_FILE ($GITHUB_APP_KEY_FILE)"
+fi
+if [ -n "$AUTHBOUNDRY_URL$AUTHBOUNDRY_APPLICATION$AUTHBOUNDRY_CHECK_CREDENTIAL_FILE" ]; then
+  for v in AUTHBOUNDRY_URL AUTHBOUNDRY_APPLICATION AUTHBOUNDRY_CHECK_CREDENTIAL_FILE; do
+    [ -n "${!v}" ] || die "$v is empty: set all three AUTHBOUNDRY_* values, or none of them"
+  done
+  [ -r "$AUTHBOUNDRY_CHECK_CREDENTIAL_FILE" ] || die "cannot read AUTHBOUNDRY_CHECK_CREDENTIAL_FILE ($AUTHBOUNDRY_CHECK_CREDENTIAL_FILE)"
+  [[ "$AUTHBOUNDRY_URL" == https://* ]] || die "AUTHBOUNDRY_URL must be https"
 fi
 if [ "$ingress" = 1 ]; then
   [ -n "$PUBLIC_HOST" ] || die "--ingress needs PUBLIC_HOST"
@@ -166,8 +176,11 @@ identity="$repo/../appboundry/deploy/boundry/image-identity.mjs"
 if [ -n "$GITHUB_APP_ID" ]; then
   (umask 077; cp "$GITHUB_APP_KEY_FILE" "$up/github-app.pem"; printf '%s' "$GITHUB_WEBHOOK_SECRET" > "$up/github-webhook")
 fi
+if [ -n "$AUTHBOUNDRY_URL" ]; then
+  (umask 077; cp "$AUTHBOUNDRY_CHECK_CREDENTIAL_FILE" "$up/authboundry-check")
+fi
 {
-  for v in tag rev id ingress PRODUCTION_ADDRESSES GITHUB_APP_ID GITHUB_INSTALLATIONS PUBLIC_HOST FELTDB_IMAGE FELTDB_CONTAINER CANARY_IMAGE TOOLCHAIN_IMAGES; do
+  for v in tag rev id ingress PRODUCTION_ADDRESSES GITHUB_APP_ID GITHUB_INSTALLATIONS PUBLIC_HOST AUTHBOUNDRY_URL AUTHBOUNDRY_APPLICATION FELTDB_IMAGE FELTDB_CONTAINER CANARY_IMAGE TOOLCHAIN_IMAGES; do
     printf '%s=%q\n' "$v" "${!v}"
   done
 } > "$up/vars"

@@ -256,3 +256,35 @@ Restore verifies checksums, restores FeltDB and artefacts, restarts and runs ful
 
 Evidence to record privately, referenced from `docs/backlog.md` (HOST-1): the `--check` verdict, the `apply` output (`committed`), the restore
 journal entry, a delivered status, and `host-preflight.sh` on the old host showing no boundry-ci containers.
+
+## 12. Accept AuthBoundry agent credentials (optional)
+
+Agents can then call Boundry CI with their own short-lived AuthBoundry credential (`aga_…`) instead of an operator
+token. Boundry CI asks AuthBoundry about every request and acts only on an explicit allow with a `decision_id`, which
+it logs and stores with what the request changed (`cancelDecisionId` on a run, `decisionId` on an approval or on the
+event of a dispatch). Contract: `authboundry/docs/AGENT-CREDENTIALS.md`.
+
+In AuthBoundry (owner):
+
+1. Create the application `boundry-ci` and publish its contract with the capabilities Boundry CI asks about:
+   `ci.run.read`, `ci.artifact.read`, `ci.execution.submit`, `ci.run.cancel`, `ci.job.approve`, `ci.run.dispatch`.
+2. Issue a check credential for it (`POST …/applications/boundry-ci/check-credentials`). Save the `abc_…` secret alone
+   in a file on your machine, mode 0600.
+3. For each agent: create the agent principal, grant it capabilities by policy, and issue its agent credential with
+   the narrowest scopes it needs (`POST …/applications/boundry-ci/agent-credentials`).
+4. Consider setting the application's agent-credential policy to `agent_required`.
+
+In `deploy.env`: `AUTHBOUNDRY_URL` (https), `AUTHBOUNDRY_APPLICATION=boundry-ci`, `AUTHBOUNDRY_CHECK_CREDENTIAL_FILE`.
+Then `npm run deploy:hetzner`: the credential is installed as `/etc/boundry-ci/secrets/control/authboundry-check`
+(0440, root:21030), and preflight refuses half a configuration.
+
+Check from the agent's side:
+
+```bash
+BOUNDRY_CI_TOKEN="$(cat agent-credential)" node bin/boundry.ts auth status --url https://<ci-host> --json
+```
+
+Behaviour to expect: an unreachable or failing AuthBoundry means 503 for agent requests (never an allow); operator
+tokens keep working and never reach AuthBoundry; diagnostics (`/v1/diag/*`) remain operator-only. AuthBoundry
+credentials expire after at most 24 h and are renewed by the agent (`POST /_authboundry/agent-credentials/renew`);
+Boundry CI does not renew them.

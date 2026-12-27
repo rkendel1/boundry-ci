@@ -14,6 +14,7 @@ import { ControlPlane, C, artifactIdOf, type JobRec, type AttemptRec, AuthorityE
 import { ContentStore, DigestMismatch, StorageExhausted, TooLarge } from "../artifacts/cas.ts";
 import { verifyWebhookSignature, normalizeGithubEvent } from "../scm/github.ts";
 import { PreconditionFailed, StoreUnavailable } from "../store/feltdb.ts";
+import { AuthBoundryPep, CI_CAPABILITIES as CAP, type CiCapability } from "../authz/authboundry.ts";
 
 export interface HttpOptions {
   cp: ControlPlane;
@@ -29,7 +30,21 @@ export interface HttpOptions {
   /** Digest-pinned image used by deployment canaries. */
   canaryImage?: string;
   revision?: string;
+  /**
+   * AuthBoundry enforcement (backlog AUTHZ-1). When set, a caller may present an AuthBoundry agent credential
+   * (`Authorization: Bearer aga_…` or `x-authboundry-agent-credential`); every such request is decided by AuthBoundry
+   * for the route's capability, and the decision_id is logged and stored on what the request changes.
+   */
+  authboundry?: AuthBoundryPep;
 }
+
+/** Operator-token scope that stands for each capability (an admin token satisfies all). */
+const OPERATOR_SCOPE: Record<CiCapability, string> = {
+  "ci.run.read": "runs:read", "ci.artifact.read": "artifacts:read", "ci.execution.submit": "executions:submit",
+  "ci.run.cancel": "admin", "ci.job.approve": "admin", "ci.run.dispatch": "admin",
+};
+/** Who is asking, as established for one request. */
+interface Principal { who: string; kind: "operator" | "agent"; admin: boolean; decisionId: string | null }
 
 class HttpError extends Error { readonly status: number; constructor(status: number, msg: string) { super(msg); this.status = status; } }
 
@@ -80,13 +95,39 @@ export function createControlServer(o: HttpOptions): Server {
     if (!c.scopes.includes("admin") && !c.scopes.includes(scope)) throw new HttpError(403, `token for ${c.who} lacks scope ${scope}`);
     return c.who;
   };
-  const isAdmin = (req: IncomingMessage) => caller(req).scopes.includes("admin");
-  /** A non-admin token reads only the runs it submitted (the run's triggering event names it as actor). */
-  const ownRun = async (req: IncomingMessage, runId: string, scope: string): Promise<RunRec> => {
-    const who = operator(req, scope);
+  const agentCredential = (req: IncomingMessage): string | null => {
+    const h = req.headers["x-authboundry-agent-credential"];
+    if (typeof h === "string" && h) return h;
+    const t = bearer(req);
+    return t.startsWith("aga_") ? t : null;
+  };
+  /**
+   * Establish who may do `cap`. Operator tokens keep their scopes. An AuthBoundry agent credential gets exactly what
+   * AuthBoundry decides now for this capability; nothing is cached, and anything but an explicit allow is refused.
+   */
+  const authorize = async (req: IncomingMessage, cap: CiCapability): Promise<Principal> => {
+    const agent = agentCredential(req);
+    if (agent) {
+      if (!o.authboundry) throw new HttpError(401, "AuthBoundry agent credentials are not accepted by this deployment");
+      const d = await o.authboundry.decide(agent, cap);
+      log("authz", { authority: "authboundry", capability: cap, allowed: d.allowed, decisionId: d.decisionId, ...(d.allowed ? { who: d.who } : { reason: d.reason }) });
+      if (!d.allowed) throw new HttpError(d.status, `${cap}: ${d.reason}${d.decisionId ? ` (decision ${d.decisionId})` : ""}`);
+      return { who: d.who, kind: "agent", admin: false, decisionId: d.decisionId };
+    }
+    const c = caller(req);
+    const admin = c.scopes.includes("admin");
+    if (!admin && !c.scopes.includes(OPERATOR_SCOPE[cap])) throw new HttpError(403, `token for ${c.who} lacks scope ${OPERATOR_SCOPE[cap]}`);
+    return { who: c.who, kind: "operator", admin, decisionId: null };
+  };
+  /**
+   * Read a run. A non-admin operator token reads only the runs it submitted (the triggering event names it as actor);
+   * an agent reads what its AuthBoundry grant for the capability allows.
+   */
+  const ownRun = async (req: IncomingMessage, runId: string, cap: CiCapability, who?: Principal): Promise<RunRec> => {
+    const pr = who ?? await authorize(req, cap);
     const r = await cp.store.get<RunRec>(C.runs, runId);
     if (!r) throw new HttpError(404, "not found");
-    if (!isAdmin(req) && (r as RunRec & { actor?: string | null }).actor !== who) throw new HttpError(404, "not found");
+    if (pr.kind === "operator" && !pr.admin && (r as RunRec & { actor?: string | null }).actor !== pr.who) throw new HttpError(404, "not found");
     return r;
   };
   const json = async (req: IncomingMessage) => {
@@ -196,9 +237,20 @@ export function createControlServer(o: HttpOptions): Server {
         res.writeHead(200, { "content-type": "application/octet-stream", "content-length": inp.size, "x-sha256": inp.digest });
         return void cas.open(inp.digest).pipe(res);
       }
-      if (req.method === "GET" && p === "/v1/whoami") { const c = caller(req); return send(res, 200, { who: c.who, scopes: c.scopes }); }
+      if (req.method === "GET" && p === "/v1/whoami") {
+        const agent = agentCredential(req);
+        if (agent) {
+          if (!o.authboundry) throw new HttpError(401, "AuthBoundry agent credentials are not accepted by this deployment");
+          const id = await o.authboundry.identify(agent);
+          if (!id) throw new HttpError(401, "invalid agent credential");
+          // Scopes are the credential's ceiling; each request is still decided by AuthBoundry.
+          return send(res, 200, { who: id.who, scopes: id.scopes, authority: "authboundry", expiresAt: id.expiresAt });
+        }
+        const c = caller(req);
+        return send(res, 200, { who: c.who, scopes: c.scopes, authority: "operator-token" });
+      }
       if (req.method === "GET" && p === "/v1/runs") {
-        const who = operator(req, "runs:read");
+        const pr = await authorize(req, CAP.runRead);
         const where: { field: string; eq: string }[] = [];
         for (const f of ["repository", "sha", "state"]) {
           const v = url.searchParams.get(f);
@@ -208,7 +260,7 @@ export function createControlServer(o: HttpOptions): Server {
           }
         }
         // Like every other read: a token without admin sees only the runs it submitted.
-        if (!isAdmin(req)) where.push({ field: "actor", eq: who });
+        if (pr.kind === "operator" && !pr.admin) where.push({ field: "actor", eq: pr.who });
         const limit = Number(url.searchParams.get("limit") ?? 20);
         if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new HttpError(400, "limit must be 1..200");
         const runs = await cp.store.query<RunRec>(C.runs, where, { limit, orderBy: [{ field: "createdAt", direction: "desc" }] });
@@ -218,7 +270,7 @@ export function createControlServer(o: HttpOptions): Server {
         })));
       }
       mm = m(/^\/v1\/runs\/([^/]+)\/evidence$/);
-      if (req.method === "GET" && mm) { await ownRun(req, mm[1], "runs:read"); return send(res, 200, await cp.evidence(mm[1])); }
+      if (req.method === "GET" && mm) { await ownRun(req, mm[1], CAP.runRead); return send(res, 200, await cp.evidence(mm[1])); }
       mm = m(/^\/v1\/artifacts\/sha256\/([0-9a-f]{64})$/);
       if (req.method === "PUT" && mm) {
         const w = await worker(req);
@@ -238,11 +290,11 @@ export function createControlServer(o: HttpOptions): Server {
       }
       mm = m(/^\/v1\/artifacts\/sha256\/([0-9a-f]{64})$/);
       if (req.method === "GET" && mm) {
-        operator(req, "artifacts:read");
-        if (!isAdmin(req)) {
-          // Without admin: only an artifact produced by a run this token submitted, named in ?run=.
+        const pr = await authorize(req, CAP.artifactRead);
+        if (!pr.admin) {
+          // Without admin: only an artifact produced by the run named in ?run= (for operator tokens, a run they submitted).
           const runId = url.searchParams.get("run") ?? "";
-          await ownRun(req, runId, "artifacts:read");
+          await ownRun(req, runId, CAP.artifactRead, pr);
           const attempts = await cp.store.query<AttemptRec>(C.attempts, [{ field: "runId", eq: runId }], { limit: 1000 });
           if (!attempts.some((a) => a.artifacts.some((x) => x.digest === mm![1]))) throw new HttpError(404, "not found");
         }
@@ -252,26 +304,26 @@ export function createControlServer(o: HttpOptions): Server {
       }
 
       mm = m(/^\/v1\/runs\/([^/]+)$/);
-      if (req.method === "GET" && mm) return send(res, 200, await ownRun(req, mm[1], "runs:read"));
+      if (req.method === "GET" && mm) return send(res, 200, await ownRun(req, mm[1], CAP.runRead));
       mm = m(/^\/v1\/runs\/([^/]+)\/jobs$/);
       if (req.method === "GET" && mm) {
-        await ownRun(req, mm[1], "runs:read");
+        await ownRun(req, mm[1], CAP.runRead);
         const jobs = await cp.store.query(C.jobs, [{ field: "runId", eq: mm[1] }], { limit: 1000 });
         return send(res, 200, jobs.map(({ spec, ...j }: any) => ({ ...j, requires: spec.requires, needs: spec.needs })));
       }
       mm = m(/^\/v1\/runs\/([^/]+)\/statuses$/);
       if (req.method === "GET" && mm) {
-        await ownRun(req, mm[1], "runs:read");
+        await ownRun(req, mm[1], CAP.runRead);
         const rows = await cp.store.query(C.outbox, [{ field: "runId", eq: mm[1] }], { limit: 1000, orderBy: [{ field: "createdAt", direction: "asc" }] });
         return send(res, 200, rows.map((r: any) => ({ context: r.context, state: r.state, delivered: r.delivered, attempts: r.attempts, lastError: r.lastError ?? null })));
       }
       mm = m(/^\/v1\/attempts\/([^/]+)\/log$/);
       if (req.method === "GET" && mm) {
-        operator(req, "runs:read");
-        if (!isAdmin(req)) {
+        const pr = await authorize(req, CAP.runRead);
+        if (!pr.admin) {
           const at = await cp.store.get<AttemptRec>(C.attempts, decodeURIComponent(mm[1]));
           if (!at) throw new HttpError(404, "not found");
-          await ownRun(req, at.runId, "runs:read");
+          await ownRun(req, at.runId, CAP.runRead, pr);
         }
         const text = await cp.readLog(decodeURIComponent(mm[1]));
         res.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
@@ -279,34 +331,36 @@ export function createControlServer(o: HttpOptions): Server {
       }
       mm = m(/^\/v1\/runs\/([^/]+)\/cancel$/);
       if (req.method === "POST" && mm) {
-        const who = operator(req);
-        await cp.cancelRun(mm[1], who);
+        const pr = await authorize(req, CAP.runCancel);
+        await cp.cancelRun(mm[1], pr.who, pr.decisionId);
         return send(res, 200, { ok: true });
       }
       mm = m(/^\/v1\/jobs\/([^/]+)\/approve$/);
       if (req.method === "POST" && mm) {
-        const who = operator(req);
-        await cp.approve(decodeURIComponent(mm[1]), who);
+        const pr = await authorize(req, CAP.jobApprove);
+        await cp.approve(decodeURIComponent(mm[1]), pr.who, pr.decisionId);
         return send(res, 200, { ok: true });
       }
       // Execution request from an authority that owns the decision (Boundry Maintenance): run this recipe on
       // this exact commit. Idempotent per requestId; the requester receives run ids and reads evidence later.
       if (req.method === "POST" && p === "/v1/executions") {
-        const who = operator(req, "executions:submit");
+        const pr = await authorize(req, CAP.executionSubmit);
+        const who = pr.who;
         const b = await json(req);
         if (!/^[A-Za-z0-9][A-Za-z0-9@._\/-]{0,200}$/.test(String(b.requestId ?? ""))) throw new HttpError(400, "requestId required");
         if (!/^[0-9a-f]{40}$/.test(String(b.commit ?? ""))) throw new HttpError(400, "commit must be a full sha");
         if (!b.recipe?.source || !/^\.boundry\/recipes\/[A-Za-z0-9._-]+\.md$/.test(String(b.recipe.path ?? ""))) throw new HttpError(400, "recipe {path, source} required");
-        const r = await cp.intake({ provider: "execution", deliveryId: String(b.requestId), kind: "manual", repository: String(b.repository), ref: `refs/heads/${String(b.branch ?? "main")}`, sha: String(b.commit), trusted: true, actor: who }, { recipe: { path: String(b.recipe.path), source: String(b.recipe.source) } });
+        const r = await cp.intake({ provider: "execution", deliveryId: String(b.requestId), kind: "manual", repository: String(b.repository), ref: `refs/heads/${String(b.branch ?? "main")}`, sha: String(b.commit), trusted: true, actor: who, decisionId: pr.decisionId ?? undefined }, { recipe: { path: String(b.recipe.path), source: String(b.recipe.source) } });
         return send(res, r.duplicate ? 200 : 201, r);
       }
       if (req.method === "POST" && p === "/v1/dispatch") {
-        const who = operator(req);
+        const pr = await authorize(req, CAP.runDispatch);
+        const who = pr.who;
         const b = await json(req);
         const branch = String(b.branch ?? "main");
         const sha = b.sha ? String(b.sha) : await cp.scm.resolveBranch(String(b.repository), branch);
         if (!sha) throw new HttpError(404, "branch not found");
-        const r = await cp.intake({ provider: "boundry", deliveryId: `manual:${b.requestId ? String(b.requestId) : randomUUID()}`, kind: "manual", repository: String(b.repository), ref: `refs/heads/${branch}`, sha, trusted: true, actor: who });
+        const r = await cp.intake({ provider: "boundry", deliveryId: `manual:${b.requestId ? String(b.requestId) : randomUUID()}`, kind: "manual", repository: String(b.repository), ref: `refs/heads/${branch}`, sha, trusted: true, actor: who, decisionId: pr.decisionId ?? undefined });
         return send(res, r.duplicate ? 200 : 201, r);
       }
       throw new HttpError(404, "not found");
