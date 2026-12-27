@@ -1,0 +1,68 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://boundry.company/schemas/cli-catalogue/v1.json",
+  "title": "Boundry CLI command catalogue, version 1 (`boundry capability list --json`)",
+  "description": "Every command of the boundry CLI with its arguments, flags, effect and the server capability it needs. Help, flag validation, shell completion and the MCP tool list are generated from this document's source. A change that breaks a consumer bumps the schema version.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "version", "contracts", "globalFlags", "exitCodes", "commands"],
+  "properties": {
+    "schema": { "const": "boundry-cli-catalogue/1" },
+    "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+    "contracts": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 1 } },
+    "globalFlags": { "type": "array", "items": { "$ref": "#/definitions/flag" } },
+    "exitCodes": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object", "additionalProperties": false, "required": ["code", "label", "meaning"],
+        "properties": { "code": { "type": "integer", "minimum": 0, "maximum": 255 }, "label": { "type": "string" }, "meaning": { "type": "string" } }
+      }
+    },
+    "commands": { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/command" } }
+  },
+  "definitions": {
+    "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+    "flag": {
+      "type": "object", "additionalProperties": false, "required": ["name", "summary"],
+      "properties": {
+        "name": { "$ref": "#/definitions/name" },
+        "summary": { "type": "string", "minLength": 1 },
+        "mcp": { "const": false },
+        "value": {
+          "type": "object", "additionalProperties": false, "required": ["placeholder", "type"],
+          "properties": {
+            "placeholder": { "type": "string", "pattern": "^[A-Z][A-Z/_]*$" },
+            "type": { "enum": ["string", "integer"] },
+            "values": { "type": "array", "items": { "type": "string" }, "minItems": 1, "uniqueItems": true },
+            "min": { "type": "integer" },
+            "max": { "type": "integer" },
+            "complete": { "const": "file" }
+          }
+        }
+      }
+    },
+    "arg": {
+      "type": "object", "additionalProperties": false, "required": ["name", "summary", "required"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[A-Z][A-Z_]*$" },
+        "summary": { "type": "string", "minLength": 1 },
+        "required": { "type": "boolean" },
+        "complete": { "const": "file" }
+      }
+    },
+    "command": {
+      "type": "object", "additionalProperties": false,
+      "required": ["path", "summary", "example", "args", "flags", "effect", "capability", "mcp"],
+      "properties": {
+        "path": { "type": "string", "pattern": "^[a-z][a-z-]*( [a-z][a-z-]*){0,2}$" },
+        "summary": { "type": "string", "minLength": 1 },
+        "example": { "type": "string", "pattern": "boundry " },
+        "args": { "type": "array", "items": { "$ref": "#/definitions/arg" } },
+        "flags": { "type": "array", "items": { "$ref": "#/definitions/flag" } },
+        "effect": { "enum": ["read", "write", "local"] },
+        "capability": { "anyOf": [{ "type": "null" }, { "type": "string", "pattern": "^[a-z]+(\\.[a-z]+)+$" }] },
+        "mcp": { "type": "boolean" }
+      }
+    }
+  }
+}

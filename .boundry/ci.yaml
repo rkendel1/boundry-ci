@@ -32,6 +32,8 @@ jobs:
         run: node --test test/compile.test.ts
       - name: dedicated CI host guard
         run: node --test test/dedicated-host.test.ts
+      - name: CLI catalogue, completion and MCP tool list agree
+        run: node --test test/catalogue.test.ts
       - name: pack
         run: mkdir -p out && npm pack --pack-destination out --silent > out/name.txt && mv "out/$(cat out/name.txt)" out/boundry-ci.tgz
     artifacts: [{ name: boundry-ci.tgz, path: out/boundry-ci.tgz, retention_days: 90 }]

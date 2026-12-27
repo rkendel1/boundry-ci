@@ -5,20 +5,21 @@
 // Output contract (shared with appboundry's CLI): with --json, stdout carries exactly one JSON value (the answer, or
 // {ok:false,error:{code,message,next?}}); progress and prompts go to stderr. Exit codes are EXIT below.
 import { createHash, randomUUID } from "node:crypto";
-import { createWriteStream, readFileSync, renameSync, rmSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { createWriteStream, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { basename, dirname, join, resolve as resolvePath } from "node:path";
 import { createInterface } from "node:readline";
 import { failedStep, isFailed, logTail, stepsStarted } from "../ci/failure.ts";
 import { compile, SpecError } from "../spec/compile.ts";
 import { CredentialStoreError, readConfig, systemCredentialStore, writeConfig } from "./credentials.ts";
+import { COMMANDS, EXIT_CODES, GLOBAL_FLAGS, SHELLS, catalogue, flagKinds, resolve, usageLine, type Command } from "./catalogue.ts";
+import { completionScript } from "./completion.ts";
+import { serveMcp } from "./mcp.ts";
 
 export const CLI_VERSION = "0.1.0";
 /** Contract versions this CLI speaks. A change to a command's arguments or JSON fields that breaks callers bumps it. */
 export const CONTRACTS = { "boundry-cli": 1, ci: 1 } as const;
 
-export const EXIT = {
-  done: 0, failed: 1, pending: 2, needsInput: 3, notAuthorized: 4, conflict: 5, notFound: 6, usage: 64, unavailable: 69,
-} as const;
+export const EXIT = Object.fromEntries(Object.entries(EXIT_CODES).map(([k, v]) => [k, v.code])) as { [K in keyof typeof EXIT_CODES]: number };
 
 export class CliError extends Error {
   readonly exit: number; readonly code: string; readonly next?: string;
@@ -31,10 +32,9 @@ export interface Io {
   env: NodeJS.ProcessEnv; fetch: typeof fetch; sleep: (ms: number) => Promise<void>; cwd: string;
 }
 
-// ── arguments ──
-interface Parsed { pos: string[]; flags: Map<string, string | true> }
-const VALUE_FLAGS = new Set(["url", "repo", "sha", "state", "limit", "timeout", "interval", "output", "job", "attempt", "kind", "ref", "since"]);
-const BOOL_FLAGS = new Set(["json", "yes", "follow", "help", "version", "token-stdin"]);
+// ── arguments (the flag table and every check come from the catalogue) ──
+interface Parsed { pos: string[]; flags: Map<string, string | true>; command?: Command; rest: string[] }
+const KINDS = flagKinds();
 export function parse(argv: string[]): Parsed {
   const pos: string[] = [], flags = new Map<string, string | true>();
   for (let i = 0; i < argv.length; i++) {
@@ -43,46 +43,58 @@ export function parse(argv: string[]): Parsed {
     if (a === "-h") { flags.set("help", true); continue; }
     if (!a.startsWith("--")) { pos.push(a); continue; }
     const [k, inline] = a.slice(2).split(/=(.*)/s, 2) as [string, string | undefined];
-    if (k === "token" || k.startsWith("token=")) throw usage("tokens are never accepted as arguments", "pipe it: `boundry auth login --token-stdin < file`, or set BOUNDRY_CI_TOKEN");
-    if (BOOL_FLAGS.has(k)) { if (inline !== undefined) throw usage(`--${k} takes no value`); flags.set(k, true); continue; }
-    if (!VALUE_FLAGS.has(k)) throw usage(`unknown flag --${k}`, "run `boundry help`");
+    if (k === "token") throw usage("tokens are never accepted as arguments", "pipe it: `boundry auth login --token-stdin < file`, or set BOUNDRY_CI_TOKEN");
+    if (!KINDS.has(k)) throw usage(`unknown flag --${k}`, "run `boundry help`");
+    if (!KINDS.get(k)) { if (inline !== undefined) throw usage(`--${k} takes no value`); flags.set(k, true); continue; }
     const v = inline ?? argv[++i];
     if (v === undefined) throw usage(`--${k} needs a value`);
     flags.set(k, v);
   }
-  return { pos, flags };
+  const r = resolve(pos);
+  return { pos, flags, command: r?.command, rest: r?.rest ?? [] };
+}
+/** Check flags and arguments against the command's own entry in the catalogue. */
+function validate(p: Parsed): Command {
+  const c = p.command;
+  if (!c) throw usage(`unknown command '${p.pos.join(" ")}'`, "run `boundry help`");
+  const allowed = new Map([...GLOBAL_FLAGS, ...c.flags].map((f) => [f.name, f]));
+  for (const [k, v] of p.flags) {
+    const f = allowed.get(k);
+    if (!f) throw usage(`--${k} is not an option of \`boundry ${c.path}\``, `run \`boundry help ${c.path}\``);
+    if (f.value && typeof v === "string") {
+      if (f.value.values && !f.value.values.includes(v)) throw usage(`--${k} must be one of ${f.value.values.join(", ")}`);
+      if (f.value.type === "integer") {
+        const n = Number(v);
+        if (!Number.isInteger(n) || (f.value.min !== undefined && n < f.value.min) || (f.value.max !== undefined && n > f.value.max)) throw usage(`--${k} must be an integer ${f.value.min ?? ""}..${f.value.max ?? ""}`);
+      }
+    }
+  }
+  const required = c.args.filter((a) => a.required).length;
+  if (p.rest.length < required) throw usage(`missing <${c.args[p.rest.length].name}>`, usageLine(c));
+  if (p.rest.length > c.args.length) throw usage(`unexpected argument '${p.rest[c.args.length]}'`, usageLine(c));
+  return c;
 }
 const str = (p: Parsed, k: string) => { const v = p.flags.get(k); return typeof v === "string" ? v : undefined; };
-const int = (p: Parsed, k: string, d: number, min: number, max: number) => {
-  const v = str(p, k); if (v === undefined) return d;
-  const n = Number(v); if (!Number.isInteger(n) || n < min || n > max) throw usage(`--${k} must be an integer ${min}..${max}`);
-  return n;
-};
-const need = (p: Parsed, i: number, name: string) => { const v = p.pos[i]; if (!v) throw usage(`missing <${name}>`); return v; };
+const int = (p: Parsed, k: string, d: number) => { const v = str(p, k); return v === undefined ? d : Number(v); };
+const need = (p: Parsed, i: number, name: string) => { const v = p.rest[i]; if (!v) throw usage(`missing <${name}>`); return v; };
 
-// ── help (also the source of truth for completion and the capability catalogue in CLI-2) ──
-export const COMMANDS: { path: string; args: string; summary: string; example: string }[] = [
-  { path: "auth login", args: "--url URL --token-stdin", summary: "store a token for a control plane in the OS credential store (read from stdin, never argv)", example: "boundry auth login --url https://ci.example.com --token-stdin < token.txt" },
-  { path: "auth status", args: "", summary: "who the token is, its scopes, and where it came from", example: "boundry auth status --json" },
-  { path: "auth logout", args: "", summary: "remove the stored token", example: "boundry auth logout" },
-  { path: "ci run list", args: "[--repo OWNER/NAME] [--sha SHA] [--state STATE] [--limit N]", summary: "runs, newest first", example: "boundry ci run list --repo acme/api --state failed --json" },
-  { path: "ci run show", args: "RUN", summary: "a run: trigger, jobs, attempts, statuses, and for each failure the failing step and log tail", example: "boundry ci run show run_0123 --json" },
-  { path: "ci run wait", args: "RUN [--timeout SECONDS] [--interval SECONDS]", summary: "wait until the run ends; exit 0 succeeded, 1 failed/cancelled, 2 still running at timeout", example: "boundry ci run wait run_0123 --timeout 1800" },
-  { path: "ci run cancel", args: "RUN [--yes]", summary: "request cancellation (admin)", example: "boundry ci run cancel run_0123 --yes" },
-  { path: "ci run rerun", args: "RUN [--yes]", summary: "run the same pipeline again on the same commit of the same branch (admin; trusted branch runs only)", example: "boundry ci run rerun run_0123 --yes --json" },
-  { path: "ci job logs", args: "RUN JOB [--attempt N] [--follow]", summary: "a job's log (latest attempt unless --attempt)", example: "boundry ci job logs run_0123 test --follow" },
-  { path: "ci artifact list", args: "RUN", summary: "artifacts of a run with their sha256", example: "boundry ci artifact list run_0123 --json" },
-  { path: "ci artifact get", args: "RUN NAME [--job JOB] [--output PATH]", summary: "download an artifact; its sha256 and size are verified before the file appears", example: "boundry ci artifact get run_0123 dist.tgz --output ./dist.tgz" },
-  { path: "ci pipeline check", args: "[FILE] [--kind push] [--ref refs/heads/main]", summary: "validate and compile a .boundry/ci.yaml locally (no network)", example: "boundry ci pipeline check .boundry/ci.yaml --json" },
-];
+// ── help, generated from the catalogue ──
 function helpText(prefix: string): string {
-  const rows = COMMANDS.filter((c) => c.path.startsWith(prefix));
+  const rows = COMMANDS.filter((c) => c.path === prefix || c.path.startsWith(prefix ? prefix + " " : ""));
   if (!rows.length) return "";
   const lines = [`boundry ${CLI_VERSION}${prefix ? `: ${prefix}` : ""}`, ""];
-  for (const c of rows) lines.push(`  boundry ${c.path} ${c.args}`.trimEnd(), `      ${c.summary}`, `      e.g. ${c.example}`, "");
-  lines.push("Global: --json (one JSON value on stdout), --url URL (control plane; else BOUNDRY_CI_URL, else `auth login`), --yes.",
+  for (const c of rows) {
+    lines.push(`  ${usageLine(c)}`, `      ${c.summary}`);
+    if (rows.length === 1) {
+      for (const a of c.args) lines.push(`      ${a.name.padEnd(20)} ${a.summary}${a.required ? "" : " (optional)"}`);
+      for (const f of c.flags) lines.push(`      --${(f.name + (f.value ? ` ${f.value.placeholder}` : "")).padEnd(18)} ${f.summary}${f.value?.values ? ` (${f.value.values.join(", ")})` : ""}`);
+      if (c.capability) lines.push(`      needs capability ${c.capability}`);
+    }
+    lines.push(`      e.g. ${c.example}`, "");
+  }
+  lines.push("Global: --json (one JSON value on stdout), --help. Control plane: --url, else BOUNDRY_CI_URL, else `auth login`.",
     "Token: BOUNDRY_CI_TOKEN, else the OS credential store. Never an argument.",
-    "Exit: 0 done, 1 failed, 2 pending, 3 needs input, 4 not authorised, 5 conflict, 6 not found, 64 usage, 69 unavailable.");
+    `Exit: ${Object.values(EXIT_CODES).map((e) => `${e.code} ${e.label}`).join(", ")}.`);
   return lines.join("\n");
 }
 
@@ -166,10 +178,20 @@ async function readStdin(io: Io): Promise<string> {
 type Out = { value: unknown; text: string; exit?: number };
 
 async function run(p: Parsed, io: Io): Promise<Out> {
-  const [noun, a, b] = p.pos;
-  const key = [noun, a, b].filter(Boolean).join(" ");
+  const key = validate(p).path;
 
-  if (noun === "auth" && a === "login") {
+  if (key === "capability list") {
+    const cat = catalogue(CLI_VERSION, CONTRACTS);
+    return { value: cat, text: COMMANDS.map((c) => `${c.path.padEnd(20)} ${c.effect.padEnd(5)} ${(c.capability ?? "-").padEnd(20)} ${c.summary}`).join("\n") };
+  }
+  if (key === "completion") {
+    const sh = p.rest[0];
+    if (!SHELLS.includes(sh)) throw usage(`no completion for '${sh}'`, `one of ${SHELLS.join(", ")}`);
+    const script = completionScript(sh as "bash" | "zsh" | "fish");
+    return { value: { shell: sh, script }, text: script.replace(/\n$/, "") };
+  }
+
+  if (key === "auth login") {
     const url = (str(p, "url") ?? io.env.BOUNDRY_CI_URL ?? readConfig().ciUrl ?? "").replace(/\/+$/, "");
     if (!url) throw usage("missing --url");
     // Read from a pipe or file, never typed: a terminal would echo it, and an argument would land in shell history.
@@ -182,20 +204,20 @@ async function run(p: Parsed, io: Io): Promise<Out> {
     writeConfig({ ...readConfig(), ciUrl: url });
     return { value: { url, who: me.who, scopes: me.scopes, stored: "credential-store" }, text: `Logged in to ${url} as ${me.who} (${me.scopes.join(", ")}).` };
   }
-  if (noun === "auth" && a === "status") {
+  if (key === "auth status") {
     const c = await context(p, io);
     const me = await getJson<{ who: string; scopes: string[]; authority?: string; expiresAt?: unknown }>(io, c, "/v1/whoami");
     const authority = me.authority ?? "operator-token";
     return { value: { url: c.url, who: me.who, scopes: me.scopes, authority, ...(me.expiresAt !== undefined ? { expiresAt: me.expiresAt } : {}), tokenSource: c.tokenSource }, text: `${c.url}\n  as ${me.who} (${authority})\n  scopes ${me.scopes.join(", ")}\n  token from ${c.tokenSource}` };
   }
-  if (noun === "auth" && a === "logout") {
+  if (key === "auth logout") {
     const c = await context(p, io, false);
     await systemCredentialStore().delete(c.url);
     return { value: { url: c.url, removed: true }, text: `Removed the token for ${c.url}.` };
   }
 
-  if (noun === "ci" && a === "pipeline" && b === "check") {
-    const file = resolve(io.cwd, p.pos[3] ?? ".boundry/ci.yaml");
+  if (key === "ci pipeline check") {
+    const file = resolvePath(io.cwd, p.rest[0] ?? ".boundry/ci.yaml");
     let source: string;
     try { source = readFileSync(file, "utf8"); } catch { throw new CliError(EXIT.notFound, "not_found", `cannot read ${file}`); }
     const kind = (str(p, "kind") ?? "push") as "push";
@@ -210,7 +232,6 @@ async function run(p: Parsed, io: Io): Promise<Out> {
     }
   }
 
-  if (noun !== "ci") throw usage(`unknown command '${p.pos.join(" ")}'`, "run `boundry help`");
   const c = await context(p, io);
 
   if (key === "ci run list") {
@@ -218,21 +239,21 @@ async function run(p: Parsed, io: Io): Promise<Out> {
     if (str(p, "repo")) q.set("repository", str(p, "repo")!);
     if (str(p, "sha")) q.set("sha", str(p, "sha")!);
     if (str(p, "state")) q.set("state", str(p, "state")!);
-    q.set("limit", String(int(p, "limit", 20, 1, 200)));
+    q.set("limit", String(int(p, "limit", 20)));
     const runs = await getJson<{ id: string; repository: string; ref: string; sha: string; state: string; createdAt: number }[]>(io, c, `/v1/runs?${q}`);
     return { value: runs.map((r) => ({ ...r, createdAt: iso(r.createdAt), finishedAt: iso((r as any).finishedAt) })), text: runs.map((r) => `${r.id}  ${r.state.padEnd(9)}  ${r.repository}  ${r.ref.replace("refs/heads/", "")}  ${r.sha.slice(0, 12)}  ${iso(r.createdAt)}`).join("\n") || "(no runs)" };
   }
   if (key === "ci run show") {
-    const s = await showRun(io, c, need(p, 3, "run"));
+    const s = await showRun(io, c, need(p, 0, "run"));
     const lines = [`${s.run.id}  ${s.run.state}  ${s.run.repository}@${s.run.sha.slice(0, 12)} (${s.run.ref})${s.run.trusted ? "" : "  UNTRUSTED"}`];
     for (const j of s.jobs) lines.push(`  ${j.key.padEnd(24)} ${j.state.padEnd(10)} ${j.reason ?? ""}`.trimEnd());
     for (const f of s.failures) lines.push("", `FAILED ${f.job} (attempt ${f.n}, ${f.state}, exit ${f.exitCode ?? "-"}) in step: ${f.failedStep ?? "(before any step)"}`, ...f.logTail.slice(-15).map((l) => `  | ${l}`));
     return { value: s, text: lines.join("\n") };
   }
   if (key === "ci run wait") {
-    const id = need(p, 3, "run");
-    const deadline = Date.now() + int(p, "timeout", 1800, 1, 86400) * 1000;
-    const every = int(p, "interval", 5, 1, 300) * 1000;
+    const id = need(p, 0, "run");
+    const deadline = Date.now() + int(p, "timeout", 1800) * 1000;
+    const every = int(p, "interval", 5) * 1000;
     for (;;) {
       const r = await getJson<{ state: string }>(io, c, `/v1/runs/${enc(id)}`);
       if (TERMINAL_RUN.has(r.state)) {
@@ -244,13 +265,13 @@ async function run(p: Parsed, io: Io): Promise<Out> {
     }
   }
   if (key === "ci run cancel") {
-    const id = need(p, 3, "run");
+    const id = need(p, 0, "run");
     await confirm(io, p, `Cancel run ${id}?`);
     await call(io, c, "POST", `/v1/runs/${enc(id)}/cancel`, {});
     return { value: { id, cancelRequested: true }, text: `Cancellation requested for ${id}.` };
   }
   if (key === "ci run rerun") {
-    const id = need(p, 3, "run");
+    const id = need(p, 0, "run");
     const r = await getJson<{ repository: string; ref: string; sha: string; trusted: boolean }>(io, c, `/v1/runs/${enc(id)}`);
     // Dispatch runs as trusted. Re-running an untrusted (fork pull request) commit through it would hand that code the
     // repository's secrets, so only trusted branch runs can be re-run here.
@@ -263,7 +284,7 @@ async function run(p: Parsed, io: Io): Promise<Out> {
     return { value: { rerunOf: id, runId: d.runId, runIds: d.runIds, outcome: d.state }, text: `Re-run of ${id}: ${d.runIds.join(", ")}` };
   }
   if (key === "ci job logs") {
-    const id = need(p, 3, "run"), job = need(p, 4, "job");
+    const id = need(p, 0, "run"), job = need(p, 1, "job");
     const pick = async () => {
       const ev = await getJson<Evidence>(io, c, `/v1/runs/${enc(id)}/evidence`);
       const j = ev.jobs.find((x) => x.key === job);
@@ -291,17 +312,17 @@ async function run(p: Parsed, io: Io): Promise<Out> {
         if (final.length > shown && !p.flags.has("json")) io.out(final.slice(shown).replace(/\n$/, ""));
         return { value: { run: id, job, attempt: cur.id, state: cur.state, exitCode: cur.exitCode, failedStep: isFailed(cur) ? failedStep(final) : null, log: final }, text: "", exit: cur.state === "succeeded" ? EXIT.done : EXIT.failed };
       }
-      await io.sleep(int(p, "interval", 2, 1, 60) * 1000);
+      await io.sleep(int(p, "interval", 2) * 1000);
     }
   }
   if (key === "ci artifact list") {
-    const id = need(p, 3, "run");
+    const id = need(p, 0, "run");
     const ev = await getJson<Evidence>(io, c, `/v1/runs/${enc(id)}/evidence`);
     const rows = ev.jobs.flatMap((j) => j.attempts.flatMap((a) => a.artifacts.map((x) => ({ job: j.key, attempt: a.id, n: a.n, name: x.name, sha256: x.digest, size: x.size }))));
     return { value: rows, text: rows.map((r) => `${r.job.padEnd(20)} ${r.name.padEnd(28)} ${String(r.size).padStart(10)}  sha256:${r.sha256}`).join("\n") || "(no artifacts)" };
   }
   if (key === "ci artifact get") {
-    const id = need(p, 3, "run"), name = need(p, 4, "name");
+    const id = need(p, 0, "run"), name = need(p, 1, "name");
     const ev = await getJson<Evidence>(io, c, `/v1/runs/${enc(id)}/evidence`);
     const jobFilter = str(p, "job");
     const matches = ev.jobs.filter((j) => !jobFilter || j.key === jobFilter).flatMap((j) => {
@@ -311,21 +332,34 @@ async function run(p: Parsed, io: Io): Promise<Out> {
     if (!matches.length) throw new CliError(EXIT.notFound, "not_found", `no artifact '${name}' in ${id}`);
     if (matches.length > 1) throw usage(`artifact '${name}' exists in jobs ${matches.map((m) => m.job).join(", ")}`, "add --job JOB");
     const { job, attempt, art } = matches[0];
-    const dest = resolve(io.cwd, str(p, "output") ?? basename(name));
+    const dest = resolvePath(io.cwd, str(p, "output") ?? basename(name));
     const tmp = join(dirname(dest), `.${basename(dest)}.${process.pid}.part`);
     const r = await call(io, c, "GET", `/v1/artifacts/sha256/${art.digest}?run=${enc(id)}`);
     const h = createHash("sha256"); let size = 0;
+    try { mkdirSync(dirname(dest), { recursive: true }); } catch (e) { throw new CliError(EXIT.failed, "cannot_write", `cannot create ${dirname(dest)}: ${(e as Error).message}`); }
     const ws = createWriteStream(tmp, { mode: 0o644 });
+    // A stream error (unwritable path, full disk) must fail this command, not end the process.
+    let streamError: Error | null = null;
+    const failed = new Promise<never>((_, bad) => ws.once("error", (e) => { streamError = e; bad(e); }));
+    failed.catch(() => {});
     try {
-      for await (const chunk of r.body as unknown as AsyncIterable<Uint8Array>) { h.update(chunk); size += chunk.length; if (!ws.write(chunk)) await new Promise((ok) => ws.once("drain", ok)); }
-      await new Promise<void>((ok, bad) => ws.end((e?: Error | null) => (e ? bad(e) : ok())));
+      for await (const chunk of r.body as unknown as AsyncIterable<Uint8Array>) {
+        if (streamError) throw streamError;
+        h.update(chunk); size += chunk.length;
+        if (!ws.write(chunk)) await Promise.race([new Promise((ok) => ws.once("drain", ok)), failed]);
+      }
+      await Promise.race([new Promise<void>((ok, bad) => ws.end((e?: Error | null) => (e ? bad(e) : ok()))), failed]);
       const got = h.digest("hex");
       if (got !== art.digest || size !== art.size) throw new CliError(EXIT.failed, "digest_mismatch", `downloaded ${size} bytes sha256:${got}; the run recorded ${art.size} bytes sha256:${art.digest}`);
       renameSync(tmp, dest);
-    } catch (e) { ws.destroy(); rmSync(tmp, { force: true }); throw e; }
+    } catch (e) {
+      ws.destroy(); rmSync(tmp, { force: true });
+      if (e instanceof CliError) throw e;
+      throw new CliError(EXIT.failed, "cannot_write", `cannot write ${dest}: ${(e as Error).message}`);
+    }
     return { value: { run: id, job, attempt: attempt.id, name, path: dest, sha256: art.digest, size, verified: true }, text: `${dest}  ${size} bytes  sha256:${art.digest} (verified)` };
   }
-  throw usage(`unknown command '${p.pos.join(" ")}'`, "run `boundry help ci`");
+  throw new CliError(EXIT.failed, "internal", `the catalogue lists '${key}' but nothing implements it`);
 }
 
 export async function main(argv: string[], io: Io): Promise<number> {
@@ -339,13 +373,14 @@ export async function main(argv: string[], io: Io): Promise<number> {
       return EXIT.done;
     }
     if (!p.pos.length || p.pos[0] === "help" || p.flags.has("help")) {
-      const prefix = (p.pos[0] === "help" ? p.pos.slice(1) : p.pos).join(" ");
+      const prefix = p.pos[0] === "help" ? p.pos.slice(1).join(" ") : p.command?.path ?? p.pos.join(" ");
       const text = helpText(prefix);
       if (!text) throw usage(`no command '${prefix}'`);
-      if (json) io.out(JSON.stringify({ version: CLI_VERSION, contracts: CONTRACTS, commands: COMMANDS.filter((c) => c.path.startsWith(prefix)) }));
+      if (json) io.out(JSON.stringify({ ...catalogue(CLI_VERSION, CONTRACTS), commands: COMMANDS.filter((c) => c.path === prefix || c.path.startsWith(prefix ? prefix + " " : "")) }));
       else io.out(text);
       return EXIT.done;
     }
+    if (p.command?.path === "mcp") { validate(p); return await serveMcp(io, (argv, sub) => main(argv, sub), CLI_VERSION); }
     const r = await run(p, io);
     if (json) io.out(JSON.stringify(r.value));
     else if (r.text) io.out(r.text);

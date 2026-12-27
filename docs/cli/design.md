@@ -132,6 +132,7 @@ merge plan whose members merge only when all are mergeable (FORGE-6).
 - Every prompt has a flag; `--yes` answers confirmations; with no TTY and no flag, exit `3` with the question in JSON.
 - `boundry capability list --json` and `boundry --version --json` give agents the catalogue and contract versions.
   The same catalogue generates `boundry completion bash|zsh|fish`, the help text and the MCP tool list.
+  (Implemented, CLI-2: `src/cli/catalogue.ts`, `schema/cli-catalogue.v1.schema.json`, `boundry mcp`.)
 - Compatibility: commands and JSON fields are versioned with their capability (`@1`); a removed field needs a new
   major version; the CLI refuses a server whose contract major version it does not know (exit `69` with `next`).
 

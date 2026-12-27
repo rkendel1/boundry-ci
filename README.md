@@ -38,6 +38,9 @@ node bin/boundry.ts auth login --url https://ci.example.com --token-stdin < toke
 node bin/boundry.ts ci run list --repo owner/name --state failed --json
 ```
 
+Every command, its flags and the capability it needs: `boundry capability list --json`. Shell completion:
+`boundry completion bash|zsh|fish`. For agents, the same commands as MCP tools on stdio: `boundry mcp`.
+
 Slower suites (`test:e2e`, `test:deploy`) are described in [`test/README.md`](test/README.md).
 
 Configuration is `BCI_*` environment variables (see `bin/boundry-ci.ts`); secrets are read only from files that are neither group-writable nor world-accessible (0600, or 0440 owned root:<service group>).

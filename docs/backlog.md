@@ -166,9 +166,19 @@ an untrusted run cannot be re-run through trusted dispatch; a re-run that create
 **CLI-SHARED. One credential-store module.** `src/cli/credentials.ts` ports appboundry's `credential-store.ts` (same
 semantics, service `boundry-cli`). When the CLIs share a package, both use one copy.
 
-**CLI-2. Capability catalogue + completion + `--version --json`.** Depends on CLI-1. The catalogue generates help,
-completion and an MCP tool list. *Accept:* `boundry capability list --json` validates against a published schema;
-completion for bash/zsh/fish generated, not hand-written.
+**CLI-2. Catalogue, completion, MCP. Implemented, tested.** `src/cli/catalogue.ts` is the one description of every
+command: arguments, typed flags with value sets and ranges, effect (read/write/local), and the server capability it
+needs. Derived from it: the parser's flag table and per-command validation, help, `boundry capability list --json`
+(schema `schema/cli-catalogue.v1.schema.json`), `boundry completion bash|zsh|fish` (`src/cli/completion.ts`) and
+`boundry mcp`, an MCP server on stdio whose tools run the same `main()` (`src/cli/mcp.ts`). MCP adds three limits: no
+`--url` (a tool call cannot send the credential elsewhere), `--output` inside the working directory, and write tools
+act only with `confirm: true`. Evidence: `test/catalogue.test.ts` (schema validation of the real binary's output;
+help, bash script and MCP tools agree with the catalogue; every catalogued command implemented; completion exercised in
+real bash, zsh 5 and fish), `test/cli.test.ts` (the real binary speaking MCP over stdio to a real control plane: tools
+listed, a failure diagnosed, a write without confirm answered "needs input", a read-only token refused by the server,
+a redirect attempt rejected). Found and fixed on the way: `ci artifact get --output` into a missing directory ended the
+process (unhandled stream error); it now creates the directory, and a write failure fails the command (exit 1).
+*Not done:* completion is static (no run ids from the server); MCP tools/call runs one call at a time.
 
 **AUTHZ-1. boundry-ci accepts AuthBoundry agent credentials. Implemented, tested, verified against a real
 AuthBoundry (not yet enabled on any deployment).** `src/authz/authboundry.ts` is the enforcement point: per request,
@@ -214,7 +224,7 @@ the same base never land an untested combination (test).
 1. **HOST-0** (owner, one command): stops untrusted code running on a non-dedicated host, at zero coverage cost.
 2. **RED-1** (owner of appboundry): the largest single cost, and it buys no signal.
 3. **HOST-1**, then **PAR-1** (needs an operator token for whoever does it).
-4. In code, with no external dependency: **CLI-2** (capability catalogue, completion, MCP tool list from one source).
+4. Owner decision for the next code task: **FORGE-1** (where `change.*`/`review.*` run) before FORGE-2..4.
 
 ## 6. Reproduce the measurements
 

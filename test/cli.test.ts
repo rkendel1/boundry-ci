@@ -237,3 +237,57 @@ test("job logs --follow streams a running job until it ends, then exits with its
   assert.match(out, /line one[\s\S]*boom/);
   assert.equal(out.match(/line one/g)!.length, 1, "nothing printed twice");
 });
+
+test("boundry mcp: the real binary over stdio lists the catalogue's tools and runs them with the server's authority", async () => {
+  const bin = join(import.meta.dirname, "..", "bin", "boundry.ts");
+  const mcp = async (token: string, requests: unknown[]) => {
+    const c = spawn(process.execPath, [bin, "mcp"], { env: { PATH: process.env.PATH, BOUNDRY_CI_URL: url, BOUNDRY_CI_TOKEN: token, BOUNDRY_CONFIG_DIR: mkdtempSync(join(tmpdir(), "m-")) }, cwd: mkdtempSync(join(tmpdir(), "mcwd-")) });
+    let out = "";
+    c.stdout.on("data", (d) => { out += d; });
+    for (const r of requests) c.stdin.write(JSON.stringify(r) + "\n");
+    c.stdin.end();
+    const code = await new Promise<number>((done) => c.on("close", (n) => done(n ?? -1)));
+    const byId = new Map(out.split("\n").filter(Boolean).map((l) => JSON.parse(l)).map((m: any) => [m.id, m]));
+    return { code, byId };
+  };
+  const call = (id: number, name: string, args: unknown) => ({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } });
+  const result = (m: any) => JSON.parse(m.result.content[0].text);
+
+  const init = { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } } };
+  const { code, byId } = await mcp(ADMIN, [
+    init,
+    { jsonrpc: "2.0", method: "notifications/initialized" },
+    { jsonrpc: "2.0", id: 2, method: "tools/list" },
+    call(3, "ci_run_list", { repo, sha: commit, state: "failed" }),
+    call(4, "ci_run_show", { run: runId }),
+    call(5, "ci_run_cancel", { run: runId }),
+    call(7, "ci_run_list", { url: "http://127.0.0.1:9" }),
+    call(8, "ci_artifact_get", { run: runId, name: "dist.txt", output: "out/dist.txt" }),
+    { jsonrpc: "2.0", id: 9, method: "no/such" },
+  ]);
+  assert.equal(code, 0);
+  assert.equal(byId.get(1).result.protocolVersion, "2025-06-18");
+  assert.ok(byId.get(2).result.tools.some((t: any) => t.name === "ci_job_logs"));
+  assert.deepEqual(result(byId.get(3)).result.map((r: any) => r.id), [runId]);
+  assert.equal(result(byId.get(4)).result.failures[0].failedStep, "integration tests");
+  // A write tool without confirm: the CLI asks instead of acting.
+  assert.deepEqual([result(byId.get(5)).exitCode, byId.get(5).result.isError], [EXIT.needsInput, true]);
+  assert.equal(byId.get(7).error.code, -32602, "no tool argument can redirect the credential");
+  // The artifact lands inside the server's working directory, verified.
+  assert.equal(result(byId.get(8)).result.verified, true);
+  assert.equal(byId.get(9).error.code, -32601);
+  // The same tool with a read-only token: the control plane refuses, as it would the CLI.
+  const ro = await mcp(READER, [init, call(6, "ci_run_cancel", { run: runId, confirm: true })]);
+  assert.equal(result(ro.byId.get(6)).exitCode, EXIT.notAuthorized);
+});
+
+test("artifact get: a missing directory is created; an unwritable destination fails the command, not the process", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "dl-"));
+  const ok = await cli(["ci", "artifact", "get", runId, "dist.txt", "--output", "a/b/dist.txt", "--json"], {}, dir);
+  assert.equal(ok.code, EXIT.done, ok.out);
+  assert.equal(readFileSync(join(dir, "a", "b", "dist.txt"), "utf8"), artifactBytes);
+  writeFileSync(join(dir, "blocker"), "");
+  const bad = await cli(["ci", "artifact", "get", runId, "dist.txt", "--output", "blocker/dist.txt", "--json"], {}, dir);
+  assert.equal(bad.code, EXIT.failed);
+  assert.equal(bad.json.error.code, "cannot_write");
+});
